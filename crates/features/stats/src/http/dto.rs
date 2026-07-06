@@ -9,12 +9,14 @@ use crate::domain::{BookPaceProjection, Dashboard, GenreStat, MonthSummary, Stre
 // ── Queries ───────────────────────────────────────────────────────────────────
 
 #[derive(Debug, Deserialize, IntoParams)]
+#[serde(rename_all = "camelCase")]
 pub struct HistoryQuery {
     /// Number of periods to return (default: 12 for months, 8 for weeks)
     pub limit: Option<i64>,
 }
 
 #[derive(Debug, Deserialize, IntoParams)]
+#[serde(rename_all = "camelCase")]
 pub struct BookPaceQuery {
     pub library_item_id: Uuid,
 }

@@ -22,6 +22,7 @@ pub fn routes() -> Router<TtsState> {
 
 #[utoipa::path(
     get,
+    summary = "List TTS voices",
     path = "/v1/tts/voices",
     tag = "tts",
     params(ListVoicesQuery),
@@ -68,6 +69,7 @@ async fn list_voices(
 
 #[utoipa::path(
     get,
+    summary = "Get TTS voice details",
     path = "/v1/tts/voices/{id}",
     tag = "tts",
     params(("id" = Uuid, Path, description = "Voice ID")),
@@ -104,6 +106,7 @@ async fn get_voice(
 
 #[utoipa::path(
     get,
+    summary = "Get text chunks for TTS",
     path = "/v1/tts/books/{file_id}/chunks",
     tag = "tts",
     params(

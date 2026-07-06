@@ -41,7 +41,7 @@ pub fn routes() -> Router<ProfileState> {
         ))
 }
 
-#[utoipa::path(get, path = "/v1/profile", tag = "profile",
+#[utoipa::path(get, summary = "Get my profile", path = "/v1/profile", tag = "profile",
     security(("bearer_auth" = [])),
     responses((status = 200, body = inline(ApiResponse<ProfileResponse>)), (status = 401, description = "Unauthorized", body = ErrorResponse, example = json!({ "error": { "code": "UNAUTHORIZED", "detail": "missing or invalid bearer token" }, "status": 401, "message": "Unauthorized" })))
 )]
@@ -58,7 +58,7 @@ pub async fn get_profile(
     Ok(ApiResponse::ok(ProfileResponse::from(profile)))
 }
 
-#[utoipa::path(patch, path = "/v1/profile", tag = "profile",
+#[utoipa::path(patch, summary = "Update my profile", path = "/v1/profile", tag = "profile",
     request_body = UpdateProfileRequest,
     security(("bearer_auth" = [])),
     responses((status = 200, body = inline(ApiResponse<ProfileResponse>)), (status = 401, description = "Unauthorized", body = ErrorResponse, example = json!({ "error": { "code": "UNAUTHORIZED", "detail": "missing or invalid bearer token" }, "status": 401, "message": "Unauthorized" })))
@@ -88,7 +88,7 @@ pub async fn update_profile(
     Ok(ApiResponse::ok(ProfileResponse::from(profile)))
 }
 
-#[utoipa::path(get, path = "/v1/profile/{handle}", tag = "profile",
+#[utoipa::path(get, summary = "Get user's public profile", path = "/v1/profile/{handle}", tag = "profile",
     params(("handle" = String, Path, description = "User handle")),
     responses((status = 200, body = inline(ApiResponse<ProfileResponse>)), (status = 404, description = "Not found", body = ErrorResponse, example = json!({ "error": { "code": "NOT_FOUND", "detail": "the requested resource was not found" }, "status": 404, "message": "Not found" })))
 )]
@@ -105,7 +105,7 @@ pub async fn get_public_profile(
     Ok(ApiResponse::ok(ProfileResponse::from(profile)))
 }
 
-#[utoipa::path(get, path = "/v1/profile/settings", tag = "profile",
+#[utoipa::path(get, summary = "Get notification settings", path = "/v1/profile/settings", tag = "profile",
     security(("bearer_auth" = [])),
     responses((status = 200, body = inline(ApiResponse<SettingsResponse>)), (status = 401, description = "Unauthorized", body = ErrorResponse, example = json!({ "error": { "code": "UNAUTHORIZED", "detail": "missing or invalid bearer token" }, "status": 401, "message": "Unauthorized" })))
 )]
@@ -123,7 +123,7 @@ pub async fn get_settings(
     Ok(ApiResponse::ok(SettingsResponse::from(s)))
 }
 
-#[utoipa::path(patch, path = "/v1/profile/settings", tag = "profile",
+#[utoipa::path(patch, summary = "Update notification settings", path = "/v1/profile/settings", tag = "profile",
     request_body = UpdateSettingsRequest,
     security(("bearer_auth" = [])),
     responses((status = 200, body = inline(ApiResponse<SettingsResponse>)), (status = 401, description = "Unauthorized", body = ErrorResponse, example = json!({ "error": { "code": "UNAUTHORIZED", "detail": "missing or invalid bearer token" }, "status": 401, "message": "Unauthorized" })))
@@ -156,7 +156,7 @@ pub async fn update_settings(
     Ok(ApiResponse::ok(SettingsResponse::from(s)))
 }
 
-#[utoipa::path(get, path = "/v1/profile/reminders", tag = "profile",
+#[utoipa::path(get, summary = "List reading reminders", path = "/v1/profile/reminders", tag = "profile",
     security(("bearer_auth" = [])),
     responses((status = 200, body = inline(ApiResponse<Vec<ReminderResponse>>)), (status = 401, description = "Unauthorized", body = ErrorResponse, example = json!({ "error": { "code": "UNAUTHORIZED", "detail": "missing or invalid bearer token" }, "status": 401, "message": "Unauthorized" })))
 )]
@@ -175,7 +175,7 @@ pub async fn list_reminders(
     ))
 }
 
-#[utoipa::path(post, path = "/v1/profile/reminders", tag = "profile",
+#[utoipa::path(post, summary = "Create reading reminder", path = "/v1/profile/reminders", tag = "profile",
     request_body = CreateReminderRequest,
     security(("bearer_auth" = [])),
     responses((status = 201, description = "Reminder created"), (status = 401, description = "Unauthorized", body = ErrorResponse, example = json!({ "error": { "code": "UNAUTHORIZED", "detail": "missing or invalid bearer token" }, "status": 401, "message": "Unauthorized" })))
@@ -208,7 +208,7 @@ pub async fn create_reminder(
     Ok(StatusCode::CREATED)
 }
 
-#[utoipa::path(patch, path = "/v1/profile/reminders/{id}", tag = "profile",
+#[utoipa::path(patch, summary = "Update reading reminder", path = "/v1/profile/reminders/{id}", tag = "profile",
     params(("id" = Uuid, Path, description = "Reminder ID")),
     request_body = UpdateReminderRequest,
     security(("bearer_auth" = [])),
@@ -248,7 +248,7 @@ pub async fn update_reminder(
     Ok(StatusCode::NO_CONTENT)
 }
 
-#[utoipa::path(delete, path = "/v1/profile/reminders/{id}", tag = "profile",
+#[utoipa::path(delete, summary = "Delete reading reminder", path = "/v1/profile/reminders/{id}", tag = "profile",
     params(("id" = Uuid, Path, description = "Reminder ID")),
     security(("bearer_auth" = [])),
     responses((status = 204, description = "Deleted"), (status = 404, description = "Not found", body = ErrorResponse, example = json!({ "error": { "code": "NOT_FOUND", "detail": "the requested resource was not found" }, "status": 404, "message": "Not found" })))

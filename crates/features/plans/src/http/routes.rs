@@ -36,6 +36,7 @@ pub fn routes() -> Router<PlansState> {
 
 #[utoipa::path(
     get,
+    summary = "List reading plans",
     path = "/v1/plans",
     tag = "plans",
     params(ListPlansQuery),
@@ -59,6 +60,7 @@ pub async fn list_plans(
 
 #[utoipa::path(
     post,
+    summary = "Create reading plan",
     path = "/v1/plans",
     tag = "plans",
     request_body = CreatePlanRequest,
@@ -114,6 +116,7 @@ pub async fn create_plan(
 
 #[utoipa::path(
     get,
+    summary = "Get reading plan details",
     path = "/v1/plans/{id}",
     tag = "plans",
     params(("id" = Uuid, Path, description = "Plan ID")),
@@ -141,6 +144,7 @@ pub async fn get_plan(
 
 #[utoipa::path(
     post,
+    summary = "Subscribe to reading plan",
     path = "/v1/plans/{id}/subscribe",
     tag = "plans",
     params(("id" = Uuid, Path, description = "Plan ID")),
@@ -186,6 +190,7 @@ pub async fn subscribe(
 
 #[utoipa::path(
     get,
+    summary = "List my plan subscriptions",
     path = "/v1/plans/subscriptions",
     tag = "plans",
     security(("bearer_auth" = [])),
@@ -214,6 +219,7 @@ pub async fn list_subscriptions(
 
 #[utoipa::path(
     post,
+    summary = "Mark plan day as complete",
     path = "/v1/plans/subscriptions/{sub_id}/progress",
     tag = "plans",
     params(("sub_id" = Uuid, Path, description = "Subscription ID")),
@@ -244,6 +250,7 @@ pub async fn mark_day_complete(
 
 #[utoipa::path(
     get,
+    summary = "Get my plan progress",
     path = "/v1/plans/subscriptions/{sub_id}/progress",
     tag = "plans",
     params(("sub_id" = Uuid, Path, description = "Subscription ID")),
@@ -274,6 +281,7 @@ pub async fn get_progress(
 
 #[utoipa::path(
     post,
+    summary = "Create reading group",
     path = "/v1/plans/{id}/groups",
     tag = "plans",
     params(("id" = Uuid, Path, description = "Plan ID")),
@@ -312,6 +320,7 @@ pub async fn create_group(
 
 #[utoipa::path(
     post,
+    summary = "Join reading group",
     path = "/v1/plans/groups/join",
     tag = "plans",
     request_body = JoinGroupRequest,

@@ -8,24 +8,28 @@ use crate::domain::{FriendProfile, Invite, Notification};
 // ── Requests ──────────────────────────────────────────────────────────────────
 
 #[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct AddFriendRequest {
     pub addressee_id: Uuid,
     pub context: Option<String>,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct RespondFriendRequest {
     /// "accepted" or "declined"
     pub status: String,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct CreateInviteRequest {
     pub channel: String,
     pub invited_email: Option<String>,
 }
 
 #[derive(Debug, Deserialize, IntoParams)]
+#[serde(rename_all = "camelCase")]
 pub struct NotificationsQuery {
     pub unread_only: Option<bool>,
 }
@@ -91,6 +95,9 @@ pub struct NotificationResponse {
     pub kind: String,
     pub actor_id: Option<Uuid>,
     pub book_id: Option<Uuid>,
+    /// Polymorphic extra data — shape varies by notification kind.
+    /// Intentionally untyped; use `kind` to determine the expected structure.
+    #[schema(value_type = Object, additional_properties = true, nullable = true)]
     pub payload: Option<serde_json::Value>,
     pub read_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,

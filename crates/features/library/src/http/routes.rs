@@ -54,7 +54,7 @@ pub fn routes() -> Router<LibraryState> {
         .route("/library/{id}/bookmarks/{bid}", delete(delete_bookmark)))
 }
 
-#[utoipa::path(post, path = "/v1/library", tag = "library",
+#[utoipa::path(post, summary = "Add book to shelf", path = "/v1/library", tag = "library",
     request_body = AddToShelfRequest,
     security(("bearer_auth" = [])),
     responses(
@@ -88,7 +88,7 @@ pub async fn add_to_shelf(
     Ok((StatusCode::CREATED, Json(CreatedResponse { id })))
 }
 
-#[utoipa::path(get, path = "/v1/library", tag = "library",
+#[utoipa::path(get, summary = "List shelf items", path = "/v1/library", tag = "library",
     params(
         ("status" = Option<String>, Query, description = "Filter by status: queued|reading|finished|dropped"),
         ("page" = Option<i64>, Query, description = "Page number (default 1)"),
@@ -96,7 +96,7 @@ pub async fn add_to_shelf(
     ),
     security(("bearer_auth" = [])),
     responses(
-        (status = 200, description = "Paginated library items"),
+        (status = 200, description = "Paginated library items", body = inline(ApiResponse<PageResponse<LibraryItemResponse>>)),
         (status = 401, description = "Unauthorized", body = ErrorResponse, example = json!({ "error": { "code": "UNAUTHORIZED", "detail": "missing or invalid bearer token" }, "status": 401, "message": "Unauthorized" })),
     )
 )]
@@ -122,14 +122,14 @@ pub async fn list_shelf(
     Ok(ApiResponse::ok(PageResponse::from(page)))
 }
 
-#[utoipa::path(get, path = "/v1/library/queue", tag = "library",
+#[utoipa::path(get, summary = "Get reading queue", path = "/v1/library/queue", tag = "library",
     params(
         ("page" = Option<i64>, Query, description = "Page number"),
         ("limit" = Option<i64>, Query, description = "Items per page"),
     ),
     security(("bearer_auth" = [])),
     responses(
-        (status = 200, description = "Queued books"),
+        (status = 200, description = "Queued books", body = inline(ApiResponse<PageResponse<QueueItemResponse>>)),
         (status = 401, description = "Unauthorized", body = ErrorResponse, example = json!({ "error": { "code": "UNAUTHORIZED", "detail": "missing or invalid bearer token" }, "status": 401, "message": "Unauthorized" })),
     )
 )]
@@ -150,7 +150,7 @@ pub async fn get_queue(
     Ok(ApiResponse::ok(PageResponse::from(page)))
 }
 
-#[utoipa::path(get, path = "/v1/library/{id}", tag = "library",
+#[utoipa::path(get, summary = "Get shelf item", path = "/v1/library/{id}", tag = "library",
     params(("id" = Uuid, Path, description = "Library item ID")),
     security(("bearer_auth" = [])),
     responses(
@@ -174,7 +174,7 @@ pub async fn get_shelf_item(
     Ok(ApiResponse::ok(LibraryItemResponse::from(item)))
 }
 
-#[utoipa::path(patch, path = "/v1/library/{id}", tag = "library",
+#[utoipa::path(patch, summary = "Update shelf item", path = "/v1/library/{id}", tag = "library",
     params(("id" = Uuid, Path, description = "Library item ID")),
     request_body = UpdateItemRequest,
     security(("bearer_auth" = [])),
@@ -216,7 +216,7 @@ pub async fn update_shelf_item(
     Ok(ApiResponse::ok(LibraryItemResponse::from(item)))
 }
 
-#[utoipa::path(delete, path = "/v1/library/{id}", tag = "library",
+#[utoipa::path(delete, summary = "Remove book from shelf", path = "/v1/library/{id}", tag = "library",
     params(("id" = Uuid, Path, description = "Library item ID")),
     security(("bearer_auth" = [])),
     responses(
@@ -239,7 +239,7 @@ pub async fn remove_from_shelf(
     Ok(StatusCode::NO_CONTENT)
 }
 
-#[utoipa::path(post, path = "/v1/library/{id}/sessions", tag = "library",
+#[utoipa::path(post, summary = "Log reading session", path = "/v1/library/{id}/sessions", tag = "library",
     params(("id" = Uuid, Path, description = "Library item ID")),
     request_body = LogSessionRequest,
     security(("bearer_auth" = [])),
@@ -282,7 +282,7 @@ pub async fn log_session(
     ))
 }
 
-#[utoipa::path(get, path = "/v1/library/{id}/sessions", tag = "library",
+#[utoipa::path(get, summary = "List reading sessions", path = "/v1/library/{id}/sessions", tag = "library",
     params(
         ("id" = Uuid, Path, description = "Library item ID"),
         ("page" = Option<i64>, Query, description = "Page number"),
@@ -290,7 +290,7 @@ pub async fn log_session(
     ),
     security(("bearer_auth" = [])),
     responses(
-        (status = 200, description = "Paginated sessions"),
+        (status = 200, description = "Paginated reading sessions", body = inline(ApiResponse<PageResponse<ReadingSessionResponse>>)),
         (status = 404, description = "Not found", body = ErrorResponse, example = json!({ "error": { "code": "NOT_FOUND", "detail": "the requested resource was not found" }, "status": 404, "message": "Not found" })),
     )
 )]
@@ -313,7 +313,7 @@ pub async fn list_sessions(
     Ok(ApiResponse::ok(PageResponse::from(page)))
 }
 
-#[utoipa::path(post, path = "/v1/library/{id}/highlights", tag = "library",
+#[utoipa::path(post, summary = "Create highlight", path = "/v1/library/{id}/highlights", tag = "library",
     params(("id" = Uuid, Path, description = "Library item ID")),
     request_body = CreateHighlightRequest,
     security(("bearer_auth" = [])),
@@ -351,7 +351,7 @@ pub async fn create_highlight(
     ))
 }
 
-#[utoipa::path(get, path = "/v1/library/{id}/highlights", tag = "library",
+#[utoipa::path(get, summary = "List highlights", path = "/v1/library/{id}/highlights", tag = "library",
     params(
         ("id" = Uuid, Path, description = "Library item ID"),
         ("page" = Option<i64>, Query, description = "Page number"),
@@ -359,7 +359,7 @@ pub async fn create_highlight(
     ),
     security(("bearer_auth" = [])),
     responses(
-        (status = 200, description = "Paginated highlights"),
+        (status = 200, description = "Paginated highlights", body = inline(ApiResponse<PageResponse<HighlightResponse>>)),
         (status = 404, description = "Not found", body = ErrorResponse, example = json!({ "error": { "code": "NOT_FOUND", "detail": "the requested resource was not found" }, "status": 404, "message": "Not found" })),
     )
 )]
@@ -381,7 +381,7 @@ pub async fn list_highlights(
     Ok(ApiResponse::ok(PageResponse::from(page)))
 }
 
-#[utoipa::path(patch, path = "/v1/library/{id}/highlights/{hid}", tag = "library",
+#[utoipa::path(patch, summary = "Update highlight", path = "/v1/library/{id}/highlights/{hid}", tag = "library",
     params(
         ("id" = Uuid, Path, description = "Library item ID"),
         ("hid" = Uuid, Path, description = "Highlight ID"),
@@ -422,7 +422,7 @@ pub async fn update_highlight(
     Ok(StatusCode::NO_CONTENT)
 }
 
-#[utoipa::path(delete, path = "/v1/library/{id}/highlights/{hid}", tag = "library",
+#[utoipa::path(delete, summary = "Delete highlight", path = "/v1/library/{id}/highlights/{hid}", tag = "library",
     params(
         ("id" = Uuid, Path, description = "Library item ID"),
         ("hid" = Uuid, Path, description = "Highlight ID"),
@@ -448,7 +448,7 @@ pub async fn delete_highlight(
     Ok(StatusCode::NO_CONTENT)
 }
 
-#[utoipa::path(post, path = "/v1/library/{id}/bookmarks", tag = "library",
+#[utoipa::path(post, summary = "Create bookmark", path = "/v1/library/{id}/bookmarks", tag = "library",
     params(("id" = Uuid, Path, description = "Library item ID")),
     request_body = CreateBookmarkRequest,
     security(("bearer_auth" = [])),
@@ -485,7 +485,7 @@ pub async fn create_bookmark(
     ))
 }
 
-#[utoipa::path(get, path = "/v1/library/{id}/bookmarks", tag = "library",
+#[utoipa::path(get, summary = "List bookmarks", path = "/v1/library/{id}/bookmarks", tag = "library",
     params(
         ("id" = Uuid, Path, description = "Library item ID"),
         ("page" = Option<i64>, Query, description = "Page number"),
@@ -493,7 +493,7 @@ pub async fn create_bookmark(
     ),
     security(("bearer_auth" = [])),
     responses(
-        (status = 200, description = "Paginated bookmarks"),
+        (status = 200, description = "Paginated bookmarks", body = inline(ApiResponse<PageResponse<BookmarkResponse>>)),
         (status = 404, description = "Not found", body = ErrorResponse, example = json!({ "error": { "code": "NOT_FOUND", "detail": "the requested resource was not found" }, "status": 404, "message": "Not found" })),
     )
 )]
@@ -515,7 +515,7 @@ pub async fn list_bookmarks(
     Ok(ApiResponse::ok(PageResponse::from(page)))
 }
 
-#[utoipa::path(delete, path = "/v1/library/{id}/bookmarks/{bid}", tag = "library",
+#[utoipa::path(delete, summary = "Delete bookmark", path = "/v1/library/{id}/bookmarks/{bid}", tag = "library",
     params(
         ("id" = Uuid, Path, description = "Library item ID"),
         ("bid" = Uuid, Path, description = "Bookmark ID"),

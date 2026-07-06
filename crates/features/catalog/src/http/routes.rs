@@ -38,7 +38,7 @@ pub fn routes() -> Router<CatalogState> {
         .route("/catalog/books/{id}/parse", post(parse_book)))
 }
 
-#[utoipa::path(post, path = "/v1/catalog/books/import", tag = "catalog",
+#[utoipa::path(post, summary = "Import book from cloud storage", path = "/v1/catalog/books/import", tag = "catalog",
     request_body = ImportBookRequest,
     security(("bearer_auth" = [])),
     responses(
@@ -81,7 +81,7 @@ pub async fn import_book(
     ))
 }
 
-#[utoipa::path(get, path = "/v1/catalog/books", tag = "catalog",
+#[utoipa::path(get, summary = "List all books", path = "/v1/catalog/books", tag = "catalog",
     security(("bearer_auth" = [])),
     responses((status = 200, body = inline(ApiResponse<Vec<BookResponse>>)), (status = 401, description = "Unauthorized", body = ErrorResponse, example = json!({ "error": { "code": "UNAUTHORIZED", "detail": "missing or invalid bearer token" }, "status": 401, "message": "Unauthorized" })))
 )]
@@ -111,7 +111,7 @@ pub async fn list_books(
     Ok(ApiResponse::ok(response))
 }
 
-#[utoipa::path(get, path = "/v1/catalog/books/{id}", tag = "catalog",
+#[utoipa::path(get, summary = "Get book details", path = "/v1/catalog/books/{id}", tag = "catalog",
     params(("id" = Uuid, Path, description = "Book ID")),
     security(("bearer_auth" = [])),
     responses((status = 200, body = inline(ApiResponse<BookResponse>)), (status = 404, description = "Not found", body = ErrorResponse, example = json!({ "error": { "code": "NOT_FOUND", "detail": "the requested resource was not found" }, "status": 404, "message": "Not found" })))
@@ -142,7 +142,7 @@ pub async fn get_book(
     Ok(ApiResponse::ok(response))
 }
 
-#[utoipa::path(delete, path = "/v1/catalog/books/{id}", tag = "catalog",
+#[utoipa::path(delete, summary = "Delete book", path = "/v1/catalog/books/{id}", tag = "catalog",
     params(("id" = Uuid, Path, description = "Book ID")),
     security(("bearer_auth" = [])),
     responses((status = 204, description = "Deleted"), (status = 404, description = "Not found", body = ErrorResponse, example = json!({ "error": { "code": "NOT_FOUND", "detail": "the requested resource was not found" }, "status": 404, "message": "Not found" })))
@@ -167,7 +167,7 @@ pub async fn delete_book(
     Ok(StatusCode::NO_CONTENT)
 }
 
-#[utoipa::path(get, path = "/v1/catalog/books/{id}/cover", tag = "catalog",
+#[utoipa::path(get, summary = "Get book cover image URL", path = "/v1/catalog/books/{id}/cover", tag = "catalog",
     params(("id" = Uuid, Path, description = "Book ID")),
     security(("bearer_auth" = [])),
     responses((status = 200, body = String, description = "Cover URL"), (status = 404, description = "Not found", body = ErrorResponse, example = json!({ "error": { "code": "NOT_FOUND", "detail": "the requested resource was not found" }, "status": 404, "message": "Not found" })))
@@ -198,7 +198,7 @@ pub async fn get_book_cover(
     Ok(ApiResponse::ok(serde_json::json!({ "cover_url": response.cover_url })))
 }
 
-#[utoipa::path(post, path = "/v1/catalog/books/{id}/parse", tag = "catalog",
+#[utoipa::path(post, summary = "Parse book for TTS", path = "/v1/catalog/books/{id}/parse", tag = "catalog",
     params(("id" = Uuid, Path, description = "BookFile ID")),
     security(("bearer_auth" = [])),
     responses((status = 202, description = "Parsing started"), (status = 404, description = "Not found", body = ErrorResponse, example = json!({ "error": { "code": "NOT_FOUND", "detail": "the requested resource was not found" }, "status": 404, "message": "Not found" })))

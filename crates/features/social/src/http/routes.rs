@@ -38,6 +38,7 @@ pub fn routes() -> Router<SocialState> {
 
 #[utoipa::path(
     get,
+    summary = "List friends",
     path = "/v1/social/friends",
     tag = "social",
     security(("bearer_auth" = [])),
@@ -57,6 +58,7 @@ pub async fn list_friends(
 
 #[utoipa::path(
     post,
+    summary = "Send friend request",
     path = "/v1/social/friends",
     tag = "social",
     security(("bearer_auth" = [])),
@@ -82,6 +84,7 @@ pub async fn add_friend(
 
 #[utoipa::path(
     get,
+    summary = "List pending friend requests",
     path = "/v1/social/friends/pending",
     tag = "social",
     security(("bearer_auth" = [])),
@@ -100,6 +103,7 @@ pub async fn list_pending(
 
 #[utoipa::path(
     put,
+    summary = "Accept or decline friend request",
     path = "/v1/social/friends/{friendship_id}/respond",
     tag = "social",
     security(("bearer_auth" = [])),
@@ -137,6 +141,7 @@ pub async fn respond_friend(
 
 #[utoipa::path(
     delete,
+    summary = "Remove friend",
     path = "/v1/social/friends/{friendship_id}",
     tag = "social",
     security(("bearer_auth" = [])),
@@ -158,6 +163,7 @@ pub async fn remove_friend(
 
 #[utoipa::path(
     post,
+    summary = "Create invite link",
     path = "/v1/social/invites",
     tag = "social",
     security(("bearer_auth" = [])),
@@ -182,6 +188,7 @@ pub async fn create_invite(
 
 #[utoipa::path(
     get,
+    summary = "List my invites",
     path = "/v1/social/invites",
     tag = "social",
     security(("bearer_auth" = [])),
@@ -200,6 +207,7 @@ pub async fn list_invites(
 
 #[utoipa::path(
     post,
+    summary = "Accept invite",
     path = "/v1/social/invites/{code}/accept",
     tag = "social",
     security(("bearer_auth" = [])),
@@ -228,6 +236,7 @@ pub async fn accept_invite(
 
 #[utoipa::path(
     get,
+    summary = "List notifications",
     path = "/v1/social/notifications",
     tag = "social",
     security(("bearer_auth" = [])),
@@ -253,6 +262,7 @@ pub async fn list_notifications(
 
 #[utoipa::path(
     post,
+    summary = "Mark notification as read",
     path = "/v1/social/notifications/{id}/read",
     tag = "social",
     security(("bearer_auth" = [])),
@@ -278,6 +288,7 @@ pub async fn mark_read(
 
 #[utoipa::path(
     post,
+    summary = "Mark all notifications as read",
     path = "/v1/social/notifications/read-all",
     tag = "social",
     security(("bearer_auth" = [])),

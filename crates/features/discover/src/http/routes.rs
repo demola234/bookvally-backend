@@ -23,6 +23,7 @@ pub fn routes() -> Router<DiscoverState> {
 
 #[utoipa::path(
     get,
+    summary = "Search books",
     path = "/v1/discover/search",
     tag = "discover",
     params(SearchQuery),
@@ -42,6 +43,7 @@ pub async fn search_books(
 
 #[utoipa::path(
     get,
+    summary = "Get trending books",
     path = "/v1/discover/trending",
     tag = "discover",
     responses(
@@ -58,6 +60,7 @@ pub async fn trending(
 
 #[utoipa::path(
     get,
+    summary = "Get friends reading now",
     path = "/v1/discover/friends-now",
     tag = "discover",
     security(("bearer_auth" = [])),

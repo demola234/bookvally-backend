@@ -24,6 +24,7 @@ pub fn routes() -> Router<StatsState> {
 
 #[utoipa::path(
     get,
+    summary = "Get stats dashboard",
     path = "/v1/stats/dashboard",
     tag = "stats",
     security(("bearer_auth" = [])),
@@ -44,6 +45,7 @@ pub async fn dashboard(
 
 #[utoipa::path(
     get,
+    summary = "Get weekly reading history",
     path = "/v1/stats/weekly",
     tag = "stats",
     security(("bearer_auth" = [])),
@@ -70,6 +72,7 @@ pub async fn weekly_history(
 
 #[utoipa::path(
     get,
+    summary = "Get monthly reading history",
     path = "/v1/stats/monthly",
     tag = "stats",
     security(("bearer_auth" = [])),
@@ -96,6 +99,7 @@ pub async fn monthly_history(
 
 #[utoipa::path(
     get,
+    summary = "Get book pace projection",
     path = "/v1/stats/book-pace",
     tag = "stats",
     security(("bearer_auth" = [])),

@@ -6,6 +6,7 @@ use uuid::Uuid;
 use crate::domain::{BookSearchResult, FriendReadingNow, TrendingEntry};
 
 #[derive(Debug, Deserialize, IntoParams)]
+#[serde(rename_all = "camelCase")]
 pub struct SearchQuery {
     pub q: String,
     pub limit: Option<i64>,

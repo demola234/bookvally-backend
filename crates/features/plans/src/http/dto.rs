@@ -11,6 +11,7 @@ use crate::domain::{
 // ── Query params ──────────────────────────────────────────────────────────────
 
 #[derive(Debug, Deserialize, IntoParams)]
+#[serde(rename_all = "camelCase")]
 pub struct ListPlansQuery {
     pub category: Option<String>,
     pub official_only: Option<bool>,
@@ -19,6 +20,7 @@ pub struct ListPlansQuery {
 // ── Request bodies ────────────────────────────────────────────────────────────
 
 #[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct CreateDayItemRequest {
     pub book_id: Option<Uuid>,
     pub from_locator: Option<String>,
@@ -27,6 +29,7 @@ pub struct CreateDayItemRequest {
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct CreateDayRequest {
     pub day_number: i32,
     pub title: Option<String>,
@@ -36,6 +39,7 @@ pub struct CreateDayRequest {
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct CreatePlanRequest {
     pub title: String,
     pub description: Option<String>,
@@ -46,21 +50,25 @@ pub struct CreatePlanRequest {
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct SubscribeRequest {
     pub group_id: Option<Uuid>,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct MarkDayRequest {
     pub plan_day_id: Uuid,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct CreateGroupRequest {
     pub name: Option<String>,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct JoinGroupRequest {
     pub invite_code: String,
 }
