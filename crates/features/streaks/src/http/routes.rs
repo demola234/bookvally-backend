@@ -20,6 +20,7 @@ pub fn routes() -> Router<StreaksState> {
 
 #[utoipa::path(
     get,
+    summary = "Get my streak",
     path = "/v1/streaks/me",
     tag = "streaks",
     security(("bearer_auth" = [])),
@@ -44,6 +45,7 @@ pub async fn get_my_streak(
 
 #[utoipa::path(
     get,
+    summary = "Get a user's streak",
     path = "/v1/streaks/{user_id}",
     tag = "streaks",
     security(("bearer_auth" = [])),

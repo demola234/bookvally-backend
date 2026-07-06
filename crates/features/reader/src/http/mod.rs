@@ -14,8 +14,8 @@ use crate::http::dto::{
     paths(
         routes::save_progress,
         routes::end_session,
-        routes::create_highlight,
-        routes::list_highlights,
+        routes::reader_create_highlight,
+        routes::reader_list_highlights,
         routes::delete_highlight,
         routes::add_bookmark,
     ),

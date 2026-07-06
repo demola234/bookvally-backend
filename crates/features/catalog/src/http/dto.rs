@@ -9,6 +9,7 @@ use crate::domain::book_file::{BookFile, ImportStatus};
 // Requests
 
 #[derive(Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct ImportBookRequest {
     pub source_url: String,
     pub file_name: String,
@@ -16,6 +17,7 @@ pub struct ImportBookRequest {
 }
 
 #[derive(Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct UpdateBookRequest {
     pub title: Option<String>,
     pub author: Option<String>,

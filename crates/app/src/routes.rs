@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use axum::Router;
+use serde_json::json;
 use utoipa::openapi::security::{HttpAuthScheme, HttpBuilder, SecurityScheme};
 use utoipa::OpenApi;
 use utoipa_swagger_ui::SwaggerUi;
@@ -8,7 +9,7 @@ use utoipa_swagger_ui::SwaggerUi;
 use http_kit::{ErrorDetail, ErrorResponse};
 
 use crate::container::Container;
-use crate::upload::{upload_image, UploadResponse, UploadState};
+use crate::upload::{upload_image, UploadImageRequest, UploadResponse, UploadState};
 
 #[derive(OpenApi)]
 #[openapi(
@@ -16,7 +17,7 @@ use crate::upload::{upload_image, UploadResponse, UploadState};
         title = "Book Vally API",
         version = "0.1.0",
         description = "Social reading app — bring-your-own book files, read or listen, track streaks, share with friends.",
-        contact(name = "Book Vally", email = "kolawoleoluwasegun567@gmail.com"),
+        contact(name = "Book Vally", email = "api@bookvally.com"),
         license(name = "MIT")
     ),
     tags(
@@ -35,9 +36,10 @@ use crate::upload::{upload_image, UploadResponse, UploadState};
         (name = "upload",       description = "Central image upload with blurhash")
     ),
     paths(crate::upload::upload_image),
-    components(schemas(UploadResponse, ErrorResponse, ErrorDetail)),
+    components(schemas(UploadResponse, UploadImageRequest, ErrorResponse, ErrorDetail)),
     servers(
         (url = "http://localhost:8080", description = "Local development"),
+        (url = "https://api.bookvally.com", description = "Production"),
     )
 )]
 pub struct ApiDoc;
@@ -130,10 +132,24 @@ pub fn all_routes(container: Arc<Container>) -> axum::Router {
         );
         c
     });
-    // openapi.merge(feat_catalog::http::CatalogApiDoc::openapi());  — add as features are built
+    // Post-process: factor the {data,status,message} envelope out of every inlined
+    // response schema into a single shared $ref so future envelope changes touch one place.
+    let openapi_json = {
+        let mut val = serde_json::to_value(&openapi).expect("openapi serialize");
+        factor_envelope(&mut val);
+        Arc::new(val)
+    };
 
     Router::new()
         .route("/health", axum::routing::get(|| async { "ok" }))
+        // Serve the post-processed spec; SwaggerUi config points here.
+        .route(
+            "/docs/openapi.json",
+            axum::routing::get({
+                let spec = openapi_json.clone();
+                move || async move { axum::Json((*spec).clone()) }
+            }),
+        )
         .merge({
             let mut r = axum::Router::new();
             if let Some(state) = upload_state {
@@ -144,7 +160,10 @@ pub fn all_routes(container: Arc<Container>) -> axum::Router {
             }
             r
         })
-        .merge(SwaggerUi::new("/docs").url("/docs/openapi.json", openapi))
+        .merge(
+            SwaggerUi::new("/docs")
+                .config(utoipa_swagger_ui::Config::from("/docs/openapi.json")),
+        )
         .merge(feat_auth::http::routes::routes().with_state(auth_state))
         .merge(feat_profile::http::routes::routes().with_state(profile_state))
         .merge({
@@ -166,4 +185,69 @@ pub fn all_routes(container: Arc<Container>) -> axum::Router {
         .layer(trace_layer())
         .layer(request_id_layer())
         .with_state(container)
+}
+
+/// Returns true when `schema` is an inlined ApiResponse envelope object
+/// (has exactly `data`, `status`, and `message` properties).
+fn is_envelope(schema: &serde_json::Value) -> bool {
+    let props = &schema["properties"];
+    !props["data"].is_null() && !props["status"].is_null() && !props["message"].is_null()
+}
+
+/// Post-processes the OpenAPI JSON value to:
+/// 1. Register `ApiEnvelope` (status + message) as a shared `$ref` component.
+/// 2. Replace every inlined `{data, status, message}` response schema with
+///    `allOf: [$ref ApiEnvelope, {properties: {data: <original>}}]`.
+///
+/// This means adding a field to the envelope (e.g. `requestId`) only requires
+/// changing one `ApiEnvelope` schema entry rather than ~40 inlined copies.
+fn factor_envelope(spec: &mut serde_json::Value) {
+    spec["components"]["schemas"]["ApiEnvelope"] = json!({
+        "type": "object",
+        "description": "Standard success envelope. Every 2xx response is wrapped in this shape.",
+        "properties": {
+            "status": {
+                "type": "integer",
+                "minimum": 100,
+                "maximum": 599,
+                "example": 200,
+                "description": "HTTP status code mirrored in the body for client convenience"
+            },
+            "message": {
+                "type": "string",
+                "example": "success",
+                "description": "Human-readable outcome description"
+            }
+        },
+        "required": ["status", "message"]
+    });
+
+    let methods = ["get", "post", "put", "patch", "delete"];
+    let Some(paths) = spec["paths"].as_object_mut() else { return };
+
+    for path_item in paths.values_mut() {
+        for method in &methods {
+            let Some(op) = path_item[method].as_object_mut() else { continue };
+            let Some(responses) = op["responses"].as_object_mut() else { continue };
+            for response in responses.values_mut() {
+                let Some(content) = response["content"].as_object_mut() else { continue };
+                for media in content.values_mut() {
+                    let schema = &mut media["schema"];
+                    if is_envelope(schema) {
+                        let data_schema = schema["properties"]["data"].clone();
+                        *schema = json!({
+                            "allOf": [
+                                { "$ref": "#/components/schemas/ApiEnvelope" },
+                                {
+                                    "type": "object",
+                                    "properties": { "data": data_schema },
+                                    "required": ["data"]
+                                }
+                            ]
+                        });
+                    }
+                }
+            }
+        }
+    }
 }

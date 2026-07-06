@@ -21,6 +21,7 @@ pub fn routes() -> Router<AuthState> {
 
 #[utoipa::path(
     post,
+    summary = "OAuth login",
     path = "/v1/auth/oauth",
     tag = "auth",
     request_body = OAuthLoginRequest,
@@ -67,6 +68,7 @@ pub async fn login_oauth(
 
 #[utoipa::path(
     post,
+    summary = "Refresh access token",
     path = "/v1/auth/refresh",
     tag = "auth",
     request_body = RefreshRequest,
@@ -100,6 +102,7 @@ pub async fn refresh_token(
 
 #[utoipa::path(
     post,
+    summary = "Revoke session",
     path = "/v1/auth/logout",
     tag = "auth",
     request_body = RevokeRequest,
@@ -133,6 +136,7 @@ pub async fn revoke_session(
 
 #[utoipa::path(
     post,
+    summary = "Register device for push notifications",
     path = "/v1/auth/devices",
     tag = "auth",
     request_body = RegisterDeviceRequest,

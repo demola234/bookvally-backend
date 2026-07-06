@@ -7,6 +7,7 @@ use crate::application::ports::Page;
 use crate::domain::{Bookmark, Highlight, LibraryItem, LibraryStatus, QueueItem, ReadingSession};
 
 #[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct AddToShelfRequest {
     pub book_id: Uuid,
     pub book_file_id: Option<Uuid>,
@@ -20,6 +21,7 @@ fn default_added_via() -> String {
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct UpdateItemRequest {
     pub status: Option<String>,
     pub current_page: Option<i32>,
@@ -29,6 +31,7 @@ pub struct UpdateItemRequest {
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct LogSessionRequest {
     pub mode: String,
     pub voice_id: Option<Uuid>,
@@ -39,6 +42,7 @@ pub struct LogSessionRequest {
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct CreateHighlightRequest {
     pub color: String,
     pub locator_start: String,
@@ -48,6 +52,7 @@ pub struct CreateHighlightRequest {
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct UpdateHighlightRequest {
     pub color: Option<String>,
 
@@ -57,6 +62,7 @@ pub struct UpdateHighlightRequest {
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct CreateBookmarkRequest {
     pub locator: String,
     pub page: Option<i32>,
@@ -219,21 +225,25 @@ pub struct PageResponse<T: Serialize> {
     pub page: i64,
     pub limit: i64,
     pub pages: i64,
+    pub has_more: bool,
 }
 
 impl<T: Serialize, U: Serialize + From<T>> From<Page<T>> for PageResponse<U> {
     fn from(p: Page<T>) -> Self {
+        let has_more = p.page < p.pages;
         Self {
             items: p.items.into_iter().map(U::from).collect(),
             total: p.total,
             page: p.page,
             limit: p.limit,
             pages: p.pages,
+            has_more,
         }
     }
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct ListItemsQuery {
     pub status: Option<String>,
     #[serde(default = "default_page")]
@@ -243,6 +253,7 @@ pub struct ListItemsQuery {
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct PaginationQuery {
     #[serde(default = "default_page")]
     pub page: i64,

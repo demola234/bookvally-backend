@@ -28,7 +28,7 @@ pub fn routes() -> Router<ReaderState> {
         .route("/reader/items/{id}/sessions", post(end_session))
         .route(
             "/reader/items/{id}/highlights",
-            post(create_highlight).get(list_highlights),
+            post(reader_create_highlight).get(reader_list_highlights),
         )
         .route(
             "/reader/items/{id}/highlights/{hid}",
@@ -39,6 +39,7 @@ pub fn routes() -> Router<ReaderState> {
 
 #[utoipa::path(
     post,
+    summary = "Save reading progress",
     path = "/v1/reader/items/{id}/progress",
     tag = "reader",
     params(("id" = Uuid, Path, description = "Library item ID")),
@@ -76,6 +77,7 @@ async fn save_progress(
 
 #[utoipa::path(
     post,
+    summary = "End reading session",
     path = "/v1/reader/items/{id}/sessions",
     tag = "reader",
     params(("id" = Uuid, Path, description = "Library item ID")),
@@ -121,6 +123,7 @@ async fn end_session(
 
 #[utoipa::path(
     post,
+    summary = "Create highlight",
     path = "/v1/reader/items/{id}/highlights",
     tag = "reader",
     params(("id" = Uuid, Path, description = "Library item ID")),
@@ -132,7 +135,7 @@ async fn end_session(
     ),
     security(("bearer_auth" = []))
 )]
-async fn create_highlight(
+async fn reader_create_highlight(
     State(state): State<ReaderState>,
     JwtAuthExtractor(user): JwtAuthExtractor,
     Path(id): Path<Uuid>,
@@ -162,6 +165,7 @@ async fn create_highlight(
 
 #[utoipa::path(
     get,
+    summary = "List highlights",
     path = "/v1/reader/items/{id}/highlights",
     tag = "reader",
     params(("id" = Uuid, Path, description = "Library item ID")),
@@ -172,7 +176,7 @@ async fn create_highlight(
     ),
     security(("bearer_auth" = []))
 )]
-async fn list_highlights(
+async fn reader_list_highlights(
     State(state): State<ReaderState>,
     JwtAuthExtractor(user): JwtAuthExtractor,
     Path(id): Path<Uuid>,
@@ -203,6 +207,7 @@ async fn list_highlights(
 
 #[utoipa::path(
     delete,
+    summary = "Delete highlight",
     path = "/v1/reader/items/{id}/highlights/{hid}",
     tag = "reader",
     params(
@@ -231,6 +236,7 @@ async fn delete_highlight(
 
 #[utoipa::path(
     post,
+    summary = "Add bookmark",
     path = "/v1/reader/items/{id}/bookmarks",
     tag = "reader",
     params(("id" = Uuid, Path, description = "Library item ID")),

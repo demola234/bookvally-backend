@@ -10,6 +10,7 @@ use crate::domain::{
 };
 
 #[derive(Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct UpdateProfileRequest {
     pub bio: Option<String>,
     pub pronouns: Option<String>,
@@ -21,6 +22,7 @@ pub struct UpdateProfileRequest {
 }
 
 #[derive(Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct UpdateSettingsRequest {
     pub app_theme: Option<String>,
     pub reader_theme: Option<String>,
@@ -35,6 +37,7 @@ pub struct UpdateSettingsRequest {
 }
 
 #[derive(Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct CreateReminderRequest {
     pub time_local: String,
     pub days_of_week: i16,
@@ -42,6 +45,7 @@ pub struct CreateReminderRequest {
 }
 
 #[derive(Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct UpdateReminderRequest {
     pub time_local: Option<String>,
     pub days_of_week: Option<i16>,

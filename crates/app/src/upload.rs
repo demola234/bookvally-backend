@@ -27,6 +27,17 @@ impl AsRef<JwtConfig> for UploadState {
     }
 }
 
+// ── Request ───────────────────────────────────────────────────────────────────
+
+/// Multipart form body for image upload.
+#[derive(utoipa::ToSchema)]
+#[allow(dead_code)]
+pub struct UploadImageRequest {
+    /// Image file (JPEG, PNG, WebP, or GIF). Field name must be `image`.
+    #[schema(format = Binary, value_type = String)]
+    pub image: String,
+}
+
 // ── Response ──────────────────────────────────────────────────────────────────
 
 #[derive(Serialize, utoipa::ToSchema)]
@@ -41,9 +52,14 @@ pub struct UploadResponse {
 
 #[utoipa::path(
     post,
+    summary = "Upload image",
     path = "/v1/upload",
     tag = "upload",
-    request_body(content_type = "multipart/form-data"),
+    request_body(
+        content_type = "multipart/form-data",
+        description = "Image file — JPEG, PNG, WebP, or GIF. Field name must be `image`.",
+        content = inline(UploadImageRequest),
+    ),
     responses(
         (status = 200, description = "Image uploaded", body = UploadResponse),
         (status = 400, description = "No image field or invalid image", body = ErrorResponse, example = json!({ "error": { "code": "BAD_REQUEST", "detail": "bad request" }, "status": 400, "message": "Bad request" })),

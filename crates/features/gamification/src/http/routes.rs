@@ -25,6 +25,7 @@ pub fn routes() -> Router<GamificationState> {
 
 #[utoipa::path(
     get,
+    summary = "Get my game state (XP and level)",
     path = "/v1/gamification/me",
     tag = "gamification",
     security(("bearer_auth" = [])),
@@ -50,6 +51,7 @@ pub async fn game_state(
 
 #[utoipa::path(
     get,
+    summary = "List my achievements",
     path = "/v1/gamification/achievements",
     tag = "gamification",
     security(("bearer_auth" = [])),
@@ -73,6 +75,7 @@ pub async fn list_achievements(
 
 #[utoipa::path(
     get,
+    summary = "Get my league standing",
     path = "/v1/gamification/league",
     tag = "gamification",
     security(("bearer_auth" = [])),
@@ -97,6 +100,7 @@ pub async fn league_standing(
 
 #[utoipa::path(
     get,
+    summary = "Get cohort leaderboard",
     path = "/v1/gamification/league/{cohort_id}/leaderboard",
     tag = "gamification",
     security(("bearer_auth" = [])),
