@@ -3,6 +3,7 @@ pub mod routes;
 
 use dto::*;
 use routes::*;
+use http_kit::{ErrorDetail, ErrorResponse};
 use utoipa::OpenApi;
 
 #[derive(OpenApi)]
@@ -37,6 +38,8 @@ use utoipa::OpenApi;
         HighlightResponse,
         BookmarkResponse,
         CreatedResponse,
+        ErrorResponse,
+        ErrorDetail,
     ))
 )]
 pub struct LibraryApiDoc;

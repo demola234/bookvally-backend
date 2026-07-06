@@ -30,6 +30,7 @@ pub struct UpdateBookRequest {
 // Responses
 
 #[derive(Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct BookResponse {
     pub id: Uuid,
     pub title: String,
@@ -65,6 +66,7 @@ impl From<Book> for BookResponse {
 }
 
 #[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct BookFileResponse {
     pub id: Uuid,
     pub user_id: Uuid,
@@ -104,6 +106,7 @@ impl From<BookFile> for BookFileResponse {
 }
 
 #[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct ImportBookResponse {
     pub file_id: Uuid,
     pub status: String,

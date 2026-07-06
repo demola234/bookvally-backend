@@ -4,7 +4,8 @@ use axum::{
     Json,
 };
 use kernel::AppError;
-use serde_json::json;
+
+use crate::response::{ErrorDetail, ErrorResponse};
 
 pub struct HttpError(pub AppError);
 
@@ -17,20 +18,44 @@ impl From<AppError> for HttpError {
 impl IntoResponse for HttpError {
     fn into_response(self) -> Response {
         let e = self.0;
-        let status = match &e {
-            AppError::NotFound(_) => StatusCode::NOT_FOUND,
-            AppError::Unauthorized => StatusCode::UNAUTHORIZED,
-            AppError::Forbidden => StatusCode::FORBIDDEN,
-            AppError::UnprocessableEntity(_) => StatusCode::UNPROCESSABLE_ENTITY,
-            AppError::Internal(_) => StatusCode::INTERNAL_SERVER_ERROR,
+        let (status, code, detail, message) = match &e {
+            AppError::NotFound(m) => (
+                StatusCode::NOT_FOUND,
+                "NOT_FOUND",
+                m.clone(),
+                "Not found",
+            ),
+            AppError::Unauthorized => (
+                StatusCode::UNAUTHORIZED,
+                "UNAUTHORIZED",
+                "missing or invalid bearer token".to_string(),
+                "Unauthorized",
+            ),
+            AppError::Forbidden => (
+                StatusCode::FORBIDDEN,
+                "FORBIDDEN",
+                "you do not have permission to perform this action".to_string(),
+                "Forbidden",
+            ),
+            AppError::UnprocessableEntity(m) => (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "UNPROCESSABLE_ENTITY",
+                m.clone(),
+                "Unprocessable entity",
+            ),
+            AppError::Internal(_) => (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "SERVER_ERROR",
+                "an unexpected error occurred".to_string(),
+                "Something went wrong",
+            ),
         };
 
-        // Never leak internal details to clients
-        let message = match &e {
-            AppError::Internal(_) => "internal server error".to_string(),
-            other => other.to_string(),
+        let body = ErrorResponse {
+            error: ErrorDetail { code: code.to_string(), detail },
+            status: status.as_u16() as i32,
+            message: message.to_string(),
         };
-
-        (status, Json(json!({ "error": message }))).into_response()
+        (status, Json(body)).into_response()
     }
 }

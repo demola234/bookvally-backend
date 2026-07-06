@@ -51,6 +51,7 @@ pub struct UpdateReminderRequest {
 // ── Responses ────────────────────────────────────────────────
 
 #[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct ProfileResponse {
     pub user_id: Uuid,
     pub bio: Option<String>,
@@ -89,6 +90,7 @@ impl From<Profile> for ProfileResponse {
 }
 
 #[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct SettingsResponse {
     pub user_id: Uuid,
     pub app_theme: String,
@@ -131,6 +133,7 @@ impl From<UserSettings> for SettingsResponse {
 }
 
 #[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct ReminderResponse {
     pub id: Uuid,
     pub user_id: Uuid,

@@ -1,6 +1,7 @@
 pub mod dto;
 pub mod routes;
 
+use http_kit::{ErrorDetail, ErrorResponse};
 use utoipa::OpenApi;
 
 use crate::http::dto::*;
@@ -27,6 +28,8 @@ use crate::http::dto::*;
         AddFriendRequest,
         RespondFriendRequest,
         CreateInviteRequest,
+        ErrorResponse,
+        ErrorDetail,
     ))
 )]
 pub struct SocialApiDoc;

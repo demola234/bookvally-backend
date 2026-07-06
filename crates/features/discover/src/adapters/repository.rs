@@ -106,7 +106,7 @@ impl DiscoverRepository for PgDiscoverRepository {
             JOIN books b ON b.id = li.book_id
             WHERE rs.started_at >= NOW() - ($1::bigint * interval '1 hour')
             GROUP BY b.id, b.title, b.author, b.cover_url
-            ORDER BY reader_count DESC
+            ORDER BY COUNT(DISTINCT rs.user_id) DESC
             LIMIT $2
             "#,
             window_hours,

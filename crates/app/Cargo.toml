@@ -41,4 +41,6 @@ utoipa-swagger-ui  = { workspace = true }
 sqlx       = { workspace = true }
 image      = { workspace = true }
 blurhash   = { workspace = true }
-uuid       = { workspace = true }
+uuid                = { workspace = true }
+rust_decimal        = { workspace = true }
+rust_decimal_macros = { workspace = true }

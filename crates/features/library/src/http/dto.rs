@@ -64,6 +64,7 @@ pub struct CreateBookmarkRequest {
 }
 
 #[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct LibraryItemResponse {
     pub id: Uuid,
     pub book_id: Uuid,
@@ -101,6 +102,7 @@ impl From<LibraryItem> for LibraryItemResponse {
 }
 
 #[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct QueueItemResponse {
     pub id: Uuid,
     pub book_id: Uuid,
@@ -120,6 +122,7 @@ impl From<QueueItem> for QueueItemResponse {
 }
 
 #[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct ReadingSessionResponse {
     pub id: Uuid,
     pub library_item_id: Uuid,
@@ -149,6 +152,7 @@ impl From<ReadingSession> for ReadingSessionResponse {
 }
 
 #[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct HighlightResponse {
     pub id: Uuid,
     pub library_item_id: Uuid,
@@ -178,6 +182,7 @@ impl From<Highlight> for HighlightResponse {
 }
 
 #[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct BookmarkResponse {
     pub id: Uuid,
     pub library_item_id: Uuid,
@@ -201,11 +206,13 @@ impl From<Bookmark> for BookmarkResponse {
 }
 
 #[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct CreatedResponse {
     pub id: Uuid,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct PageResponse<T: Serialize> {
     pub items: Vec<T>,
     pub total: i64,

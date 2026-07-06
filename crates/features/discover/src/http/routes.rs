@@ -2,9 +2,9 @@ use auth_kit::JwtAuthExtractor;
 use axum::{
     extract::{Query, State},
     routing::get,
-    Json, Router,
+    Router,
 };
-use http_kit::{v1, HttpError};
+use http_kit::{v1, ApiResponse, HttpError, ErrorResponse};
 
 use crate::application::{
     get_friends_now::GetFriendsNow,
@@ -27,17 +27,17 @@ pub fn routes() -> Router<DiscoverState> {
     tag = "discover",
     params(SearchQuery),
     responses(
-        (status = 200, description = "Book search results", body = Vec<BookSearchResponse>),
-        (status = 422, description = "Blank query"),
+        (status = 200, description = "Book search results", body = inline(ApiResponse<Vec<BookSearchResponse>>)),
+        (status = 422, description = "Blank query", body = ErrorResponse, example = json!({ "error": { "code": "UNPROCESSABLE_ENTITY", "detail": "validation failed: check request body" }, "status": 422, "message": "Unprocessable entity" })),
     )
 )]
 pub async fn search_books(
     State(state): State<DiscoverState>,
     Query(q): Query<SearchQuery>,
-) -> Result<Json<Vec<BookSearchResponse>>, HttpError> {
+) -> Result<axum::Json<ApiResponse<Vec<BookSearchResponse>>>, HttpError> {
     let uc = SearchBooks { repository: state.repo.clone() };
     let results = uc.execute(q.q, q.limit, q.offset).await.map_err(HttpError::from)?;
-    Ok(Json(results.into_iter().map(BookSearchResponse::from).collect()))
+    Ok(ApiResponse::ok(results.into_iter().map(BookSearchResponse::from).collect()))
 }
 
 #[utoipa::path(
@@ -45,15 +45,15 @@ pub async fn search_books(
     path = "/v1/discover/trending",
     tag = "discover",
     responses(
-        (status = 200, description = "Trending books in the last 24 hours", body = Vec<TrendingResponse>),
+        (status = 200, description = "Trending books in the last 24 hours", body = inline(ApiResponse<Vec<TrendingResponse>>)),
     )
 )]
 pub async fn trending(
     State(state): State<DiscoverState>,
-) -> Result<Json<Vec<TrendingResponse>>, HttpError> {
+) -> Result<axum::Json<ApiResponse<Vec<TrendingResponse>>>, HttpError> {
     let uc = GetTrending { repository: state.repo.clone() };
     let results = uc.execute().await.map_err(HttpError::from)?;
-    Ok(Json(results.into_iter().map(TrendingResponse::from).collect()))
+    Ok(ApiResponse::ok(results.into_iter().map(TrendingResponse::from).collect()))
 }
 
 #[utoipa::path(
@@ -63,15 +63,15 @@ pub async fn trending(
     security(("bearer_auth" = [])),
     responses(
         (status = 200, description = "Friends currently reading (active within 30 min)", body = Vec<FriendNowResponse>),
-        (status = 401, description = "Unauthorized"),
+        (status = 401, description = "Unauthorized", body = ErrorResponse, example = json!({ "error": { "code": "UNAUTHORIZED", "detail": "missing or invalid bearer token" }, "status": 401, "message": "Unauthorized" })),
     )
 )]
 pub async fn friends_now(
     State(state): State<DiscoverState>,
     JwtAuthExtractor(user): JwtAuthExtractor,
-) -> Result<Json<Vec<FriendNowResponse>>, HttpError> {
+) -> Result<axum::Json<ApiResponse<Vec<FriendNowResponse>>>, HttpError> {
     let user_id = *user.id().as_uuid();
     let uc = GetFriendsNow { repository: state.repo.clone() };
     let results = uc.execute(user_id).await.map_err(HttpError::from)?;
-    Ok(Json(results.into_iter().map(FriendNowResponse::from).collect()))
+    Ok(ApiResponse::ok(results.into_iter().map(FriendNowResponse::from).collect()))
 }

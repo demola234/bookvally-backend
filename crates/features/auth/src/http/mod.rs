@@ -2,6 +2,7 @@ pub mod dto;
 pub mod routes;
 
 use dto::*;
+use http_kit::{ErrorDetail, ErrorResponse};
 use routes::*;
 use utoipa::OpenApi;
 
@@ -14,6 +15,8 @@ use utoipa::OpenApi;
         RevokeRequest,
         RegisterDeviceRequest,
         TokenResponse,
+        ErrorResponse,
+        ErrorDetail,
     ))
 )]
 pub struct AuthApiDoc;

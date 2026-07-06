@@ -5,6 +5,8 @@ use utoipa::openapi::security::{HttpAuthScheme, HttpBuilder, SecurityScheme};
 use utoipa::OpenApi;
 use utoipa_swagger_ui::SwaggerUi;
 
+use http_kit::{ErrorDetail, ErrorResponse};
+
 use crate::container::Container;
 use crate::upload::{upload_image, UploadResponse, UploadState};
 
@@ -33,7 +35,7 @@ use crate::upload::{upload_image, UploadResponse, UploadState};
         (name = "upload",       description = "Central image upload with blurhash")
     ),
     paths(crate::upload::upload_image),
-    components(schemas(UploadResponse)),
+    components(schemas(UploadResponse, ErrorResponse, ErrorDetail)),
     servers(
         (url = "http://localhost:8080", description = "Local development"),
     )
@@ -81,6 +83,15 @@ pub fn all_routes(container: Arc<Container>) -> axum::Router {
     let stats_state =
         feat_stats::wiring::StatsState::new(container.db.clone(), container.jwt.clone());
 
+    let streaks_state = feat_streaks::wiring::StreaksState::new(
+        container.db.clone(),
+        container.jwt.clone(),
+        rust_decimal_macros::dec!(15), // 15 min daily goal
+    );
+
+    let gamification_state =
+        feat_gamification::wiring::GamificationState::new(container.db.clone(), container.jwt.clone());
+
     let upload_state = container.storage.as_ref().map(|s| UploadState {
         storage: s.clone(),
         jwt: container.jwt.clone(),
@@ -103,6 +114,8 @@ pub fn all_routes(container: Arc<Container>) -> axum::Router {
     openapi.merge(feat_discover::http::DiscoverApiDoc::openapi());
     openapi.merge(feat_social::http::SocialApiDoc::openapi());
     openapi.merge(feat_stats::http::StatsApiDoc::openapi());
+    openapi.merge(feat_streaks::http::StreaksApiDoc::openapi());
+    openapi.merge(feat_gamification::http::GamificationApiDoc::openapi());
 
     openapi.components = Some({
         let mut c = openapi.components.take().unwrap_or_default();
@@ -148,6 +161,8 @@ pub fn all_routes(container: Arc<Container>) -> axum::Router {
         .merge(feat_discover::http::routes::routes().with_state(discover_state))
         .merge(feat_social::http::routes::routes().with_state(social_state))
         .merge(feat_stats::http::routes::routes().with_state(stats_state))
+        .merge(feat_streaks::http::routes::routes().with_state(streaks_state))
+        .merge(feat_gamification::http::routes::routes().with_state(gamification_state))
         .layer(trace_layer())
         .layer(request_id_layer())
         .with_state(container)

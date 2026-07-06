@@ -6,7 +6,7 @@ use axum::{routing::delete, routing::post, Json, Router};
 use uuid::Uuid;
 
 use auth_kit::JwtAuthExtractor;
-use http_kit::{v1, HttpError};
+use http_kit::{v1, HttpError, ApiResponse, ErrorResponse};
 use kernel::AppError;
 
 use crate::application::add_bookmark::{AddBookmark, AddBookmarkInput};
@@ -45,8 +45,8 @@ pub fn routes() -> Router<ReaderState> {
     request_body = SaveProgressRequest,
     responses(
         (status = 204, description = "Progress saved"),
-        (status = 401, description = "Unauthorized"),
-        (status = 404, description = "Library item not found"),
+        (status = 401, description = "Unauthorized", body = ErrorResponse, example = json!({ "error": { "code": "UNAUTHORIZED", "detail": "missing or invalid bearer token" }, "status": 401, "message": "Unauthorized" })),
+        (status = 404, description = "Library item not found", body = ErrorResponse, example = json!({ "error": { "code": "NOT_FOUND", "detail": "the requested resource was not found" }, "status": 404, "message": "Not found" })),
     ),
     security(("bearer_auth" = []))
 )]
@@ -81,10 +81,10 @@ async fn save_progress(
     params(("id" = Uuid, Path, description = "Library item ID")),
     request_body = EndSessionRequest,
     responses(
-        (status = 201, description = "Session logged", body = CreatedResponse),
-        (status = 401, description = "Unauthorized"),
-        (status = 404, description = "Library item not found"),
-        (status = 422, description = "Invalid session data"),
+        (status = 201, description = "Session logged", body = inline(ApiResponse<CreatedResponse>)),
+        (status = 401, description = "Unauthorized", body = ErrorResponse, example = json!({ "error": { "code": "UNAUTHORIZED", "detail": "missing or invalid bearer token" }, "status": 401, "message": "Unauthorized" })),
+        (status = 404, description = "Library item not found", body = ErrorResponse, example = json!({ "error": { "code": "NOT_FOUND", "detail": "the requested resource was not found" }, "status": 404, "message": "Not found" })),
+        (status = 422, description = "Invalid session data", body = ErrorResponse, example = json!({ "error": { "code": "UNPROCESSABLE_ENTITY", "detail": "validation failed: check request body" }, "status": 422, "message": "Unprocessable entity" })),
     ),
     security(("bearer_auth" = []))
 )]
@@ -126,9 +126,9 @@ async fn end_session(
     params(("id" = Uuid, Path, description = "Library item ID")),
     request_body = CreateHighlightRequest,
     responses(
-        (status = 201, description = "Highlight created", body = CreatedResponse),
-        (status = 401, description = "Unauthorized"),
-        (status = 404, description = "Library item not found"),
+        (status = 201, description = "Highlight created", body = inline(ApiResponse<CreatedResponse>)),
+        (status = 401, description = "Unauthorized", body = ErrorResponse, example = json!({ "error": { "code": "UNAUTHORIZED", "detail": "missing or invalid bearer token" }, "status": 401, "message": "Unauthorized" })),
+        (status = 404, description = "Library item not found", body = ErrorResponse, example = json!({ "error": { "code": "NOT_FOUND", "detail": "the requested resource was not found" }, "status": 404, "message": "Not found" })),
     ),
     security(("bearer_auth" = []))
 )]
@@ -166,9 +166,9 @@ async fn create_highlight(
     tag = "reader",
     params(("id" = Uuid, Path, description = "Library item ID")),
     responses(
-        (status = 200, description = "Highlights list", body = Vec<HighlightResponse>),
-        (status = 401, description = "Unauthorized"),
-        (status = 404, description = "Library item not found"),
+        (status = 200, description = "Highlights list", body = inline(ApiResponse<Vec<HighlightResponse>>)),
+        (status = 401, description = "Unauthorized", body = ErrorResponse, example = json!({ "error": { "code": "UNAUTHORIZED", "detail": "missing or invalid bearer token" }, "status": 401, "message": "Unauthorized" })),
+        (status = 404, description = "Library item not found", body = ErrorResponse, example = json!({ "error": { "code": "NOT_FOUND", "detail": "the requested resource was not found" }, "status": 404, "message": "Not found" })),
     ),
     security(("bearer_auth" = []))
 )]
@@ -176,7 +176,7 @@ async fn list_highlights(
     State(state): State<ReaderState>,
     JwtAuthExtractor(user): JwtAuthExtractor,
     Path(id): Path<Uuid>,
-) -> Result<Json<Vec<HighlightResponse>>, HttpError> {
+) -> Result<Json<ApiResponse<Vec<HighlightResponse>>>, HttpError> {
     let highlights = ListHighlights {
         repository: state.repo.clone(),
     }
@@ -198,7 +198,7 @@ async fn list_highlights(
         })
         .collect();
 
-    Ok(Json(resp))
+    Ok(ApiResponse::ok(resp))
 }
 
 #[utoipa::path(
@@ -211,7 +211,7 @@ async fn list_highlights(
     ),
     responses(
         (status = 204, description = "Highlight deleted"),
-        (status = 401, description = "Unauthorized"),
+        (status = 401, description = "Unauthorized", body = ErrorResponse, example = json!({ "error": { "code": "UNAUTHORIZED", "detail": "missing or invalid bearer token" }, "status": 401, "message": "Unauthorized" })),
     ),
     security(("bearer_auth" = []))
 )]
@@ -236,10 +236,10 @@ async fn delete_highlight(
     params(("id" = Uuid, Path, description = "Library item ID")),
     request_body = AddBookmarkRequest,
     responses(
-        (status = 201, description = "Bookmark added", body = CreatedResponse),
-        (status = 401, description = "Unauthorized"),
-        (status = 404, description = "Library item not found"),
-        (status = 422, description = "Validation error"),
+        (status = 201, description = "Bookmark added", body = inline(ApiResponse<CreatedResponse>)),
+        (status = 401, description = "Unauthorized", body = ErrorResponse, example = json!({ "error": { "code": "UNAUTHORIZED", "detail": "missing or invalid bearer token" }, "status": 401, "message": "Unauthorized" })),
+        (status = 404, description = "Library item not found", body = ErrorResponse, example = json!({ "error": { "code": "NOT_FOUND", "detail": "the requested resource was not found" }, "status": 404, "message": "Not found" })),
+        (status = 422, description = "Validation error", body = ErrorResponse, example = json!({ "error": { "code": "UNPROCESSABLE_ENTITY", "detail": "validation failed: check request body" }, "status": 422, "message": "Unprocessable entity" })),
     ),
     security(("bearer_auth" = []))
 )]

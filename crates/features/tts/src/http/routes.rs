@@ -3,7 +3,7 @@ use axum::{routing::get, Json, Router};
 use uuid::Uuid;
 
 use auth_kit::JwtAuthExtractor;
-use http_kit::{v1, HttpError};
+use http_kit::{v1, HttpError, ApiResponse, ErrorResponse};
 use kernel::AppError;
 
 use crate::application::get_playback::GetTextChunks;
@@ -26,8 +26,8 @@ pub fn routes() -> Router<TtsState> {
     tag = "tts",
     params(ListVoicesQuery),
     responses(
-        (status = 200, description = "Active voices", body = Vec<VoiceResponse>),
-        (status = 401, description = "Unauthorized"),
+        (status = 200, description = "Active voices", body = inline(ApiResponse<Vec<VoiceResponse>>)),
+        (status = 401, description = "Unauthorized", body = ErrorResponse, example = json!({ "error": { "code": "UNAUTHORIZED", "detail": "missing or invalid bearer token" }, "status": 401, "message": "Unauthorized" })),
     ),
     security(("bearer_auth" = []))
 )]
@@ -35,7 +35,7 @@ async fn list_voices(
     State(state): State<TtsState>,
     _auth: JwtAuthExtractor,
     Query(q): Query<ListVoicesQuery>,
-) -> Result<Json<Vec<VoiceResponse>>, HttpError> {
+) -> Result<Json<ApiResponse<Vec<VoiceResponse>>>, HttpError> {
     let tier = q
         .tier
         .map(VoiceTier::try_from)
@@ -63,7 +63,7 @@ async fn list_voices(
         })
         .collect();
 
-    Ok(Json(resp))
+    Ok(ApiResponse::ok(resp))
 }
 
 #[utoipa::path(
@@ -72,9 +72,9 @@ async fn list_voices(
     tag = "tts",
     params(("id" = Uuid, Path, description = "Voice ID")),
     responses(
-        (status = 200, description = "Voice detail", body = VoiceResponse),
-        (status = 401, description = "Unauthorized"),
-        (status = 404, description = "Voice not found"),
+        (status = 200, description = "Voice detail", body = inline(ApiResponse<VoiceResponse>)),
+        (status = 401, description = "Unauthorized", body = ErrorResponse, example = json!({ "error": { "code": "UNAUTHORIZED", "detail": "missing or invalid bearer token" }, "status": 401, "message": "Unauthorized" })),
+        (status = 404, description = "Voice not found", body = ErrorResponse, example = json!({ "error": { "code": "NOT_FOUND", "detail": "the requested resource was not found" }, "status": 404, "message": "Not found" })),
     ),
     security(("bearer_auth" = []))
 )]
@@ -82,7 +82,7 @@ async fn get_voice(
     State(state): State<TtsState>,
     _auth: JwtAuthExtractor,
     Path(id): Path<Uuid>,
-) -> Result<Json<VoiceResponse>, HttpError> {
+) -> Result<Json<ApiResponse<VoiceResponse>>, HttpError> {
     let v = GetVoice {
         repository: state.repo.clone(),
     }
@@ -90,7 +90,7 @@ async fn get_voice(
     .await
     .map_err(HttpError::from)?;
 
-    Ok(Json(VoiceResponse {
+    Ok(ApiResponse::ok(VoiceResponse {
         id: v.id,
         name: v.name,
         locale: v.locale,
@@ -111,8 +111,8 @@ async fn get_voice(
         GetChunksQuery,
     ),
     responses(
-        (status = 200, description = "TTS-ready text chunks", body = Vec<TextChunkResponse>),
-        (status = 401, description = "Unauthorized"),
+        (status = 200, description = "TTS-ready text chunks", body = inline(ApiResponse<Vec<TextChunkResponse>>)),
+        (status = 401, description = "Unauthorized", body = ErrorResponse, example = json!({ "error": { "code": "UNAUTHORIZED", "detail": "missing or invalid bearer token" }, "status": 401, "message": "Unauthorized" })),
     ),
     security(("bearer_auth" = []))
 )]
@@ -121,7 +121,7 @@ async fn get_chunks(
     _auth: JwtAuthExtractor,
     Path(file_id): Path<Uuid>,
     Query(q): Query<GetChunksQuery>,
-) -> Result<Json<Vec<TextChunkResponse>>, HttpError> {
+) -> Result<Json<ApiResponse<Vec<TextChunkResponse>>>, HttpError> {
     let chunks = GetTextChunks {
         repository: state.repo.clone(),
     }
@@ -139,5 +139,5 @@ async fn get_chunks(
         })
         .collect();
 
-    Ok(Json(resp))
+    Ok(ApiResponse::ok(resp))
 }

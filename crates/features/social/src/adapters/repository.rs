@@ -190,7 +190,7 @@ impl SocialRepository for PgSocialRepository {
             FriendshipRow,
             r#"
             UPDATE friendships
-            SET status = $2::friendship_status, responded_at = now()
+            SET status = $2::text::friendship_status, responded_at = now()
             WHERE id = $1
             RETURNING id, requester_id, addressee_id,
                       status::text AS "status!", context,
@@ -275,7 +275,7 @@ impl SocialRepository for PgSocialRepository {
             InviteRow,
             r#"
             INSERT INTO invites (inviter_id, code, channel, invited_email)
-            VALUES ($1, $2, $3::invite_channel, $4)
+            VALUES ($1, $2, $3::text::invite_channel, $4)
             RETURNING id, inviter_id, code, channel::text AS "channel!",
                       invited_email, accepted_by, status, created_at, accepted_at
             "#,
@@ -346,7 +346,7 @@ impl SocialRepository for PgSocialRepository {
         let rows = sqlx::query_as!(
             NotificationRow,
             r#"
-            SELECT id, user_id, type AS kind, actor_id, book_id, payload, read_at, created_at
+            SELECT id, user_id, type::text AS "kind!", actor_id, book_id, payload, read_at, created_at
             FROM notifications
             WHERE user_id = $1 AND ($2 = false OR read_at IS NULL)
             ORDER BY created_at DESC
@@ -397,8 +397,8 @@ impl SocialRepository for PgSocialRepository {
             NotificationRow,
             r#"
             INSERT INTO notifications (user_id, type, actor_id, book_id, payload)
-            VALUES ($1, $2::notification_type, $3, $4, $5)
-            RETURNING id, user_id, type AS kind, actor_id, book_id, payload, read_at, created_at
+            VALUES ($1, $2::text::notification_type, $3, $4, $5)
+            RETURNING id, user_id, type::text AS "kind!", actor_id, book_id, payload, read_at, created_at
             "#,
             user_id,
             kind,

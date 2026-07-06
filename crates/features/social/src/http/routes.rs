@@ -5,7 +5,7 @@ use axum::{
     routing::{delete, get, post, put},
     Json, Router,
 };
-use http_kit::{v1, HttpError};
+use http_kit::{v1, HttpError, ApiResponse, ErrorResponse};
 use kernel::AppError;
 use uuid::Uuid;
 
@@ -42,8 +42,8 @@ pub fn routes() -> Router<SocialState> {
     tag = "social",
     security(("bearer_auth" = [])),
     responses(
-        (status = 200, description = "Accepted friends list", body = Vec<FriendResponse>),
-        (status = 401, description = "Unauthorized"),
+        (status = 200, description = "Accepted friends list", body = inline(ApiResponse<Vec<FriendResponse>>)),
+        (status = 401, description = "Unauthorized", body = ErrorResponse, example = json!({ "error": { "code": "UNAUTHORIZED", "detail": "missing or invalid bearer token" }, "status": 401, "message": "Unauthorized" })),
     )
 )]
 pub async fn list_friends(
@@ -63,8 +63,8 @@ pub async fn list_friends(
     request_body = AddFriendRequest,
     responses(
         (status = 201, description = "Friend request sent"),
-        (status = 409, description = "Request already exists"),
-        (status = 422, description = "Cannot add yourself"),
+        (status = 409, description = "Request already exists", body = ErrorResponse, example = json!({ "error": { "code": "CONFLICT", "detail": "resource already exists" }, "status": 409, "message": "Conflict" })),
+        (status = 422, description = "Cannot add yourself", body = ErrorResponse, example = json!({ "error": { "code": "UNPROCESSABLE_ENTITY", "detail": "validation failed: check request body" }, "status": 422, "message": "Unprocessable entity" })),
     )
 )]
 pub async fn add_friend(
@@ -86,7 +86,7 @@ pub async fn add_friend(
     tag = "social",
     security(("bearer_auth" = [])),
     responses(
-        (status = 200, description = "Incoming pending friend requests", body = Vec<FriendResponse>),
+        (status = 200, description = "Incoming pending friend requests", body = inline(ApiResponse<Vec<FriendResponse>>)),
     )
 )]
 pub async fn list_pending(
@@ -106,8 +106,8 @@ pub async fn list_pending(
     params(("friendship_id" = Uuid, Path, description = "Friendship ID")),
     request_body = RespondFriendRequest,
     responses(
-        (status = 200, description = "Response recorded", body = FriendResponse),
-        (status = 422, description = "Invalid status value"),
+        (status = 200, description = "Response recorded", body = inline(ApiResponse<FriendResponse>)),
+        (status = 422, description = "Invalid status value", body = ErrorResponse, example = json!({ "error": { "code": "UNPROCESSABLE_ENTITY", "detail": "validation failed: check request body" }, "status": 422, "message": "Unprocessable entity" })),
     )
 )]
 pub async fn respond_friend(
@@ -115,7 +115,7 @@ pub async fn respond_friend(
     JwtAuthExtractor(_user): JwtAuthExtractor,
     Path(friendship_id): Path<Uuid>,
     Json(body): Json<RespondFriendRequest>,
-) -> Result<Json<FriendResponse>, HttpError> {
+) -> Result<Json<ApiResponse<FriendResponse>>, HttpError> {
     let status = FriendshipStatus::try_from(body.status.clone())
         .map_err(|_| HttpError::from(AppError::UnprocessableEntity(format!("invalid status: {}", body.status))))?;
     let friendship = state
@@ -132,7 +132,7 @@ pub async fn respond_friend(
         status: friendship.status,
         created_at: friendship.created_at,
     };
-    Ok(Json(FriendResponse::from(profile)))
+    Ok(ApiResponse::ok(FriendResponse::from(profile)))
 }
 
 #[utoipa::path(
@@ -163,8 +163,8 @@ pub async fn remove_friend(
     security(("bearer_auth" = [])),
     request_body = CreateInviteRequest,
     responses(
-        (status = 201, description = "Invite created", body = InviteResponse),
-        (status = 422, description = "Email required for email channel"),
+        (status = 201, description = "Invite created", body = inline(ApiResponse<InviteResponse>)),
+        (status = 422, description = "Email required for email channel", body = ErrorResponse, example = json!({ "error": { "code": "UNPROCESSABLE_ENTITY", "detail": "validation failed: check request body" }, "status": 422, "message": "Unprocessable entity" })),
     )
 )]
 pub async fn create_invite(
@@ -186,7 +186,7 @@ pub async fn create_invite(
     tag = "social",
     security(("bearer_auth" = [])),
     responses(
-        (status = 200, description = "User's invites", body = Vec<InviteResponse>),
+        (status = 200, description = "User's invites", body = inline(ApiResponse<Vec<InviteResponse>>)),
     )
 )]
 pub async fn list_invites(
@@ -205,15 +205,15 @@ pub async fn list_invites(
     security(("bearer_auth" = [])),
     params(("code" = String, Path, description = "Invite code")),
     responses(
-        (status = 200, description = "Invite accepted", body = InviteResponse),
-        (status = 404, description = "Invite not found or already used"),
+        (status = 200, description = "Invite accepted", body = inline(ApiResponse<InviteResponse>)),
+        (status = 404, description = "Invite not found or already used", body = ErrorResponse, example = json!({ "error": { "code": "NOT_FOUND", "detail": "the requested resource was not found" }, "status": 404, "message": "Not found" })),
     )
 )]
 pub async fn accept_invite(
     State(state): State<SocialState>,
     JwtAuthExtractor(user): JwtAuthExtractor,
     Path(code): Path<String>,
-) -> Result<Json<InviteResponse>, HttpError> {
+) -> Result<Json<ApiResponse<InviteResponse>>, HttpError> {
     let user_id = *user.id().as_uuid();
     let invite = state
         .repo
@@ -221,7 +221,7 @@ pub async fn accept_invite(
         .await
         .map_err(AppError::internal)
         .map_err(HttpError::from)?;
-    Ok(Json(InviteResponse::from(invite)))
+    Ok(ApiResponse::ok(InviteResponse::from(invite)))
 }
 
 // ── Notifications ─────────────────────────────────────────────────────────────
@@ -233,7 +233,7 @@ pub async fn accept_invite(
     security(("bearer_auth" = [])),
     params(NotificationsQuery),
     responses(
-        (status = 200, description = "User notifications", body = Vec<NotificationResponse>),
+        (status = 200, description = "User notifications", body = inline(ApiResponse<Vec<NotificationResponse>>)),
     )
 )]
 pub async fn list_notifications(

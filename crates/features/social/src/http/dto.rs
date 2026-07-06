@@ -33,6 +33,7 @@ pub struct NotificationsQuery {
 // ── Responses ─────────────────────────────────────────────────────────────────
 
 #[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct FriendResponse {
     pub user_id: Uuid,
     pub display_name: Option<String>,
@@ -56,6 +57,7 @@ impl From<FriendProfile> for FriendResponse {
 }
 
 #[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct InviteResponse {
     pub id: Uuid,
     pub code: String,
@@ -83,6 +85,7 @@ impl From<Invite> for InviteResponse {
 }
 
 #[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct NotificationResponse {
     pub id: Uuid,
     pub kind: String,

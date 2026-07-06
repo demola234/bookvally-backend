@@ -1,6 +1,6 @@
 use auth_kit::JwtAuthExtractor;
 use axum::{extract::State, http::StatusCode, routing::post, Json, Router};
-use http_kit::{v1, HttpError};
+use http_kit::{v1, HttpError, ApiResponse, ErrorResponse};
 
 use crate::application::{
     login_oauth::LoginOAuth, refresh_token::RefreshToken, register_device::RegisterDevice,
@@ -25,15 +25,15 @@ pub fn routes() -> Router<AuthState> {
     tag = "auth",
     request_body = OAuthLoginRequest,
     responses(
-        (status = 200, description = "Login successful", body = TokenResponse),
-        (status = 422, description = "Unprocessable entity"),
-        (status = 500, description = "Internal server error"),
+        (status = 200, description = "Login successful", body = inline(ApiResponse<TokenResponse>)),
+        (status = 422, description = "Unprocessable entity", body = ErrorResponse, example = json!({ "error": { "code": "UNPROCESSABLE_ENTITY", "detail": "validation failed: check request body" }, "status": 422, "message": "Unprocessable entity" })),
+        (status = 500, description = "Internal server error", body = ErrorResponse, example = json!({ "error": { "code": "INTERNAL_SERVER_ERROR", "detail": "an unexpected error occurred" }, "status": 500, "message": "Something went wrong" })),
     )
 )]
 pub async fn login_oauth(
     State(state): State<AuthState>,
     Json(body): Json<OAuthLoginRequest>,
-) -> Result<Json<TokenResponse>, HttpError> {
+) -> Result<Json<ApiResponse<TokenResponse>>, HttpError> {
     let display_name = body.display_name.unwrap_or_else(|| "user".to_string());
 
     let uc = LoginOAuth {
@@ -58,7 +58,7 @@ pub async fn login_oauth(
             HttpError::from(e)
         })?;
 
-    Ok(Json(TokenResponse {
+    Ok(ApiResponse::ok(TokenResponse {
         access_token: pair.access_token,
         refresh_token: pair.refresh_token,
         expires_in: pair.expires_in,
@@ -71,15 +71,15 @@ pub async fn login_oauth(
     tag = "auth",
     request_body = RefreshRequest,
     responses(
-        (status = 200, description = "Token refreshed", body = TokenResponse),
-        (status = 401, description = "Unauthorized"),
-        (status = 500, description = "Internal server error"),
+        (status = 200, description = "Token refreshed", body = inline(ApiResponse<TokenResponse>)),
+        (status = 401, description = "Unauthorized", body = ErrorResponse, example = json!({ "error": { "code": "UNAUTHORIZED", "detail": "missing or invalid bearer token" }, "status": 401, "message": "Unauthorized" })),
+        (status = 500, description = "Internal server error", body = ErrorResponse, example = json!({ "error": { "code": "INTERNAL_SERVER_ERROR", "detail": "an unexpected error occurred" }, "status": 500, "message": "Something went wrong" })),
     )
 )]
 pub async fn refresh_token(
     State(state): State<AuthState>,
     Json(body): Json<RefreshRequest>,
-) -> Result<Json<TokenResponse>, HttpError> {
+) -> Result<Json<ApiResponse<TokenResponse>>, HttpError> {
     let uc = RefreshToken {
         repository: state.repo.clone(),
         jwt: state.jwt.clone(),
@@ -91,7 +91,7 @@ pub async fn refresh_token(
         HttpError::from(e)
     })?;
 
-    Ok(Json(TokenResponse {
+    Ok(ApiResponse::ok(TokenResponse {
         access_token: pair.access_token,
         refresh_token: pair.refresh_token,
         expires_in: pair.expires_in,
@@ -106,8 +106,8 @@ pub async fn refresh_token(
     security(("bearer_auth" = [])),
     responses(
         (status = 204, description = "Session revoked"),
-        (status = 401, description = "Unauthorized"),
-        (status = 403, description = "Forbidden"),
+        (status = 401, description = "Unauthorized", body = ErrorResponse, example = json!({ "error": { "code": "UNAUTHORIZED", "detail": "missing or invalid bearer token" }, "status": 401, "message": "Unauthorized" })),
+        (status = 403, description = "Forbidden", body = ErrorResponse, example = json!({ "error": { "code": "FORBIDDEN", "detail": "you do not have permission to perform this action" }, "status": 403, "message": "Forbidden" })),
     )
 )]
 pub async fn revoke_session(
@@ -139,8 +139,8 @@ pub async fn revoke_session(
     security(("bearer_auth" = [])),
     responses(
         (status = 204, description = "Device registered"),
-        (status = 401, description = "Unauthorized"),
-        (status = 500, description = "Internal server error"),
+        (status = 401, description = "Unauthorized", body = ErrorResponse, example = json!({ "error": { "code": "UNAUTHORIZED", "detail": "missing or invalid bearer token" }, "status": 401, "message": "Unauthorized" })),
+        (status = 500, description = "Internal server error", body = ErrorResponse, example = json!({ "error": { "code": "INTERNAL_SERVER_ERROR", "detail": "an unexpected error occurred" }, "status": 500, "message": "Something went wrong" })),
     )
 )]
 pub async fn register_device(
