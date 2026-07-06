@@ -75,6 +75,12 @@ pub fn all_routes(container: Arc<Container>) -> axum::Router {
     let discover_state =
         feat_discover::wiring::DiscoverState::new(container.db.clone(), container.jwt.clone());
 
+    let social_state =
+        feat_social::wiring::SocialState::new(container.db.clone(), container.jwt.clone());
+
+    let stats_state =
+        feat_stats::wiring::StatsState::new(container.db.clone(), container.jwt.clone());
+
     let upload_state = container.storage.as_ref().map(|s| UploadState {
         storage: s.clone(),
         jwt: container.jwt.clone(),
@@ -95,6 +101,8 @@ pub fn all_routes(container: Arc<Container>) -> axum::Router {
     openapi.merge(feat_tts::http::TtsApiDoc::openapi());
     openapi.merge(feat_plans::http::PlansApiDoc::openapi());
     openapi.merge(feat_discover::http::DiscoverApiDoc::openapi());
+    openapi.merge(feat_social::http::SocialApiDoc::openapi());
+    openapi.merge(feat_stats::http::StatsApiDoc::openapi());
 
     openapi.components = Some({
         let mut c = openapi.components.take().unwrap_or_default();
@@ -138,6 +146,8 @@ pub fn all_routes(container: Arc<Container>) -> axum::Router {
         .merge(feat_tts::http::routes::routes().with_state(tts_state))
         .merge(feat_plans::http::routes::routes().with_state(plans_state))
         .merge(feat_discover::http::routes::routes().with_state(discover_state))
+        .merge(feat_social::http::routes::routes().with_state(social_state))
+        .merge(feat_stats::http::routes::routes().with_state(stats_state))
         .layer(trace_layer())
         .layer(request_id_layer())
         .with_state(container)
