@@ -6,7 +6,7 @@ use axum::{
     Json, Router,
 };
 use chrono::NaiveTime;
-use http_kit::{v1, HttpError};
+use http_kit::{v1, HttpError, ApiResponse, ErrorResponse};
 use kernel::AppError;
 use uuid::Uuid;
 
@@ -43,31 +43,31 @@ pub fn routes() -> Router<ProfileState> {
 
 #[utoipa::path(get, path = "/v1/profile", tag = "profile",
     security(("bearer_auth" = [])),
-    responses((status = 200, body = ProfileResponse), (status = 401, description = "Unauthorized"))
+    responses((status = 200, body = inline(ApiResponse<ProfileResponse>)), (status = 401, description = "Unauthorized", body = ErrorResponse, example = json!({ "error": { "code": "UNAUTHORIZED", "detail": "missing or invalid bearer token" }, "status": 401, "message": "Unauthorized" })))
 )]
 pub async fn get_profile(
     State(state): State<ProfileState>,
     JwtAuthExtractor(user): JwtAuthExtractor,
-) -> Result<Json<ProfileResponse>, HttpError> {
+) -> Result<Json<ApiResponse<ProfileResponse>>, HttpError> {
     let profile = GetProfile {
         repository: state.repo,
     }
     .execute(*user.id().as_uuid())
     .await
     .map_err(HttpError::from)?;
-    Ok(Json(ProfileResponse::from(profile)))
+    Ok(ApiResponse::ok(ProfileResponse::from(profile)))
 }
 
 #[utoipa::path(patch, path = "/v1/profile", tag = "profile",
     request_body = UpdateProfileRequest,
     security(("bearer_auth" = [])),
-    responses((status = 200, body = ProfileResponse), (status = 401, description = "Unauthorized"))
+    responses((status = 200, body = inline(ApiResponse<ProfileResponse>)), (status = 401, description = "Unauthorized", body = ErrorResponse, example = json!({ "error": { "code": "UNAUTHORIZED", "detail": "missing or invalid bearer token" }, "status": 401, "message": "Unauthorized" })))
 )]
 pub async fn update_profile(
     State(state): State<ProfileState>,
     JwtAuthExtractor(user): JwtAuthExtractor,
     Json(body): Json<UpdateProfileRequest>,
-) -> Result<Json<ProfileResponse>, HttpError> {
+) -> Result<Json<ApiResponse<ProfileResponse>>, HttpError> {
     let profile = UpdateProfile {
         repository: state.repo,
     }
@@ -85,34 +85,34 @@ pub async fn update_profile(
     )
     .await
     .map_err(HttpError::from)?;
-    Ok(Json(ProfileResponse::from(profile)))
+    Ok(ApiResponse::ok(ProfileResponse::from(profile)))
 }
 
 #[utoipa::path(get, path = "/v1/profile/{handle}", tag = "profile",
     params(("handle" = String, Path, description = "User handle")),
-    responses((status = 200, body = ProfileResponse), (status = 404, description = "Not found"))
+    responses((status = 200, body = inline(ApiResponse<ProfileResponse>)), (status = 404, description = "Not found", body = ErrorResponse, example = json!({ "error": { "code": "NOT_FOUND", "detail": "the requested resource was not found" }, "status": 404, "message": "Not found" })))
 )]
 pub async fn get_public_profile(
     State(state): State<ProfileState>,
     Path(handle): Path<String>,
-) -> Result<Json<ProfileResponse>, HttpError> {
+) -> Result<Json<ApiResponse<ProfileResponse>>, HttpError> {
     let profile = GetPublicProfile {
         repository: state.repo,
     }
     .execute(handle)
     .await
     .map_err(HttpError::from)?;
-    Ok(Json(ProfileResponse::from(profile)))
+    Ok(ApiResponse::ok(ProfileResponse::from(profile)))
 }
 
 #[utoipa::path(get, path = "/v1/profile/settings", tag = "profile",
     security(("bearer_auth" = [])),
-    responses((status = 200, body = SettingsResponse), (status = 401, description = "Unauthorized"))
+    responses((status = 200, body = inline(ApiResponse<SettingsResponse>)), (status = 401, description = "Unauthorized", body = ErrorResponse, example = json!({ "error": { "code": "UNAUTHORIZED", "detail": "missing or invalid bearer token" }, "status": 401, "message": "Unauthorized" })))
 )]
 pub async fn get_settings(
     State(state): State<ProfileState>,
     JwtAuthExtractor(user): JwtAuthExtractor,
-) -> Result<Json<SettingsResponse>, HttpError> {
+) -> Result<Json<ApiResponse<SettingsResponse>>, HttpError> {
     let s = state
         .repo
         .find_settings(*user.id().as_uuid())
@@ -120,19 +120,19 @@ pub async fn get_settings(
         .map_err(AppError::internal)
         .map_err(HttpError::from)?
         .ok_or_else(|| HttpError::from(AppError::not_found("settings")))?;
-    Ok(Json(SettingsResponse::from(s)))
+    Ok(ApiResponse::ok(SettingsResponse::from(s)))
 }
 
 #[utoipa::path(patch, path = "/v1/profile/settings", tag = "profile",
     request_body = UpdateSettingsRequest,
     security(("bearer_auth" = [])),
-    responses((status = 200, body = SettingsResponse), (status = 401, description = "Unauthorized"))
+    responses((status = 200, body = inline(ApiResponse<SettingsResponse>)), (status = 401, description = "Unauthorized", body = ErrorResponse, example = json!({ "error": { "code": "UNAUTHORIZED", "detail": "missing or invalid bearer token" }, "status": 401, "message": "Unauthorized" })))
 )]
 pub async fn update_settings(
     State(state): State<ProfileState>,
     JwtAuthExtractor(user): JwtAuthExtractor,
     Json(body): Json<UpdateSettingsRequest>,
-) -> Result<Json<SettingsResponse>, HttpError> {
+) -> Result<Json<ApiResponse<SettingsResponse>>, HttpError> {
     let s = UpdateSettings {
         repository: state.repo,
     }
@@ -153,12 +153,12 @@ pub async fn update_settings(
     )
     .await
     .map_err(HttpError::from)?;
-    Ok(Json(SettingsResponse::from(s)))
+    Ok(ApiResponse::ok(SettingsResponse::from(s)))
 }
 
 #[utoipa::path(get, path = "/v1/profile/reminders", tag = "profile",
     security(("bearer_auth" = [])),
-    responses((status = 200, body = Vec<ReminderResponse>), (status = 401, description = "Unauthorized"))
+    responses((status = 200, body = inline(ApiResponse<Vec<ReminderResponse>>)), (status = 401, description = "Unauthorized", body = ErrorResponse, example = json!({ "error": { "code": "UNAUTHORIZED", "detail": "missing or invalid bearer token" }, "status": 401, "message": "Unauthorized" })))
 )]
 pub async fn list_reminders(
     State(state): State<ProfileState>,
@@ -178,7 +178,7 @@ pub async fn list_reminders(
 #[utoipa::path(post, path = "/v1/profile/reminders", tag = "profile",
     request_body = CreateReminderRequest,
     security(("bearer_auth" = [])),
-    responses((status = 201, description = "Reminder created"), (status = 401, description = "Unauthorized"))
+    responses((status = 201, description = "Reminder created"), (status = 401, description = "Unauthorized", body = ErrorResponse, example = json!({ "error": { "code": "UNAUTHORIZED", "detail": "missing or invalid bearer token" }, "status": 401, "message": "Unauthorized" })))
 )]
 pub async fn create_reminder(
     State(state): State<ProfileState>,
@@ -212,7 +212,7 @@ pub async fn create_reminder(
     params(("id" = Uuid, Path, description = "Reminder ID")),
     request_body = UpdateReminderRequest,
     security(("bearer_auth" = [])),
-    responses((status = 204, description = "Updated"), (status = 404, description = "Not found"))
+    responses((status = 204, description = "Updated"), (status = 404, description = "Not found", body = ErrorResponse, example = json!({ "error": { "code": "NOT_FOUND", "detail": "the requested resource was not found" }, "status": 404, "message": "Not found" })))
 )]
 pub async fn update_reminder(
     State(state): State<ProfileState>,
@@ -251,7 +251,7 @@ pub async fn update_reminder(
 #[utoipa::path(delete, path = "/v1/profile/reminders/{id}", tag = "profile",
     params(("id" = Uuid, Path, description = "Reminder ID")),
     security(("bearer_auth" = [])),
-    responses((status = 204, description = "Deleted"), (status = 404, description = "Not found"))
+    responses((status = 204, description = "Deleted"), (status = 404, description = "Not found", body = ErrorResponse, example = json!({ "error": { "code": "NOT_FOUND", "detail": "the requested resource was not found" }, "status": 404, "message": "Not found" })))
 )]
 pub async fn delete_reminder(
     State(state): State<ProfileState>,

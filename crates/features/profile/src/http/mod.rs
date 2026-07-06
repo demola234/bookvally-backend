@@ -3,6 +3,7 @@ pub mod routes;
 
 use dto::*;
 use routes::*;
+use http_kit::{ErrorDetail, ErrorResponse};
 use utoipa::OpenApi;
 
 #[derive(OpenApi)]
@@ -26,6 +27,8 @@ use utoipa::OpenApi;
         ReminderResponse,
         CreateReminderRequest,
         UpdateReminderRequest,
+        ErrorResponse,
+        ErrorDetail,
     ))
 )]
 pub struct ProfileApiDoc;

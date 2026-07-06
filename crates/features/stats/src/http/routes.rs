@@ -4,7 +4,7 @@ use axum::{
     routing::get,
     Json, Router,
 };
-use http_kit::{v1, HttpError};
+use http_kit::{v1, HttpError, ApiResponse, ErrorResponse};
 
 use crate::application::{
     get_dashboard::GetDashboard,
@@ -28,18 +28,18 @@ pub fn routes() -> Router<StatsState> {
     tag = "stats",
     security(("bearer_auth" = [])),
     responses(
-        (status = 200, description = "User stats dashboard", body = DashboardResponse),
-        (status = 401, description = "Unauthorized"),
+        (status = 200, description = "User stats dashboard", body = inline(ApiResponse<DashboardResponse>)),
+        (status = 401, description = "Unauthorized", body = ErrorResponse, example = json!({ "error": { "code": "UNAUTHORIZED", "detail": "missing or invalid bearer token" }, "status": 401, "message": "Unauthorized" })),
     )
 )]
 pub async fn dashboard(
     State(state): State<StatsState>,
     JwtAuthExtractor(user): JwtAuthExtractor,
-) -> Result<Json<DashboardResponse>, HttpError> {
+) -> Result<Json<ApiResponse<DashboardResponse>>, HttpError> {
     let user_id = *user.id().as_uuid();
     let uc = GetDashboard { repository: state.repo.clone() };
     let dash = uc.execute(user_id).await.map_err(HttpError::from)?;
-    Ok(Json(DashboardResponse::from(dash)))
+    Ok(ApiResponse::ok(DashboardResponse::from(dash)))
 }
 
 #[utoipa::path(
@@ -49,7 +49,7 @@ pub async fn dashboard(
     security(("bearer_auth" = [])),
     params(HistoryQuery),
     responses(
-        (status = 200, description = "Weekly reading history", body = Vec<WeekSummaryResponse>),
+        (status = 200, description = "Weekly reading history", body = inline(ApiResponse<Vec<WeekSummaryResponse>>)),
     )
 )]
 pub async fn weekly_history(
@@ -75,7 +75,7 @@ pub async fn weekly_history(
     security(("bearer_auth" = [])),
     params(HistoryQuery),
     responses(
-        (status = 200, description = "Monthly reading history", body = Vec<MonthSummaryResponse>),
+        (status = 200, description = "Monthly reading history", body = inline(ApiResponse<Vec<MonthSummaryResponse>>)),
     )
 )]
 pub async fn monthly_history(
@@ -101,15 +101,15 @@ pub async fn monthly_history(
     security(("bearer_auth" = [])),
     params(BookPaceQuery),
     responses(
-        (status = 200, description = "Reading pace projection for a book", body = BookPaceResponse),
-        (status = 404, description = "No projection data for this book yet"),
+        (status = 200, description = "Reading pace projection for a book", body = inline(ApiResponse<BookPaceResponse>)),
+        (status = 404, description = "No projection data for this book yet", body = ErrorResponse, example = json!({ "error": { "code": "NOT_FOUND", "detail": "the requested resource was not found" }, "status": 404, "message": "Not found" })),
     )
 )]
 pub async fn book_pace(
     State(state): State<StatsState>,
     JwtAuthExtractor(user): JwtAuthExtractor,
     Query(q): Query<BookPaceQuery>,
-) -> Result<Json<BookPaceResponse>, HttpError> {
+) -> Result<Json<ApiResponse<BookPaceResponse>>, HttpError> {
     let user_id = *user.id().as_uuid();
     let uc = ProjectAnalytics { repository: state.repo.clone() };
     let projection = uc
@@ -117,5 +117,5 @@ pub async fn book_pace(
         .await
         .map_err(HttpError::from)?
         .ok_or_else(|| HttpError::from(kernel::AppError::not_found("book pace projection")))?;
-    Ok(Json(BookPaceResponse::from(projection)))
+    Ok(ApiResponse::ok(BookPaceResponse::from(projection)))
 }

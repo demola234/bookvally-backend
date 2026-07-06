@@ -18,6 +18,7 @@ pub struct GetChunksQuery {
 
 // Responses
 #[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct VoiceResponse {
     pub id: Uuid,
     pub name: String,
@@ -30,6 +31,7 @@ pub struct VoiceResponse {
 }
 
 #[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct TextChunkResponse {
     pub chapter: i32,
     pub sequence: i32,

@@ -8,6 +8,7 @@ use serde::Serialize;
 use uuid::Uuid;
 
 use auth_kit::{JwtAuthExtractor, JwtConfig};
+use http_kit::ErrorResponse;
 use http_kit::HttpError;
 use kernel::AppError;
 use storage::StorageService;
@@ -45,8 +46,8 @@ pub struct UploadResponse {
     request_body(content_type = "multipart/form-data"),
     responses(
         (status = 200, description = "Image uploaded", body = UploadResponse),
-        (status = 400, description = "No image field or invalid image"),
-        (status = 401, description = "Unauthorized"),
+        (status = 400, description = "No image field or invalid image", body = ErrorResponse, example = json!({ "error": { "code": "BAD_REQUEST", "detail": "bad request" }, "status": 400, "message": "Bad request" })),
+        (status = 401, description = "Unauthorized", body = ErrorResponse, example = json!({ "error": { "code": "UNAUTHORIZED", "detail": "missing or invalid bearer token" }, "status": 401, "message": "Unauthorized" })),
     ),
     security(("bearer_auth" = []))
 )]

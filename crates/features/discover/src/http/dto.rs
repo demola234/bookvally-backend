@@ -13,6 +13,7 @@ pub struct SearchQuery {
 }
 
 #[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct BookSearchResponse {
     pub id: Uuid,
     pub title: String,
@@ -36,6 +37,7 @@ impl From<BookSearchResult> for BookSearchResponse {
 }
 
 #[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct TrendingResponse {
     pub book_id: Uuid,
     pub title: String,
@@ -59,6 +61,7 @@ impl From<TrendingEntry> for TrendingResponse {
 }
 
 #[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct FriendNowResponse {
     pub user_id: Uuid,
     pub display_name: Option<String>,

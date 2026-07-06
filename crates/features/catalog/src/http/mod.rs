@@ -3,6 +3,7 @@ pub mod routes;
 
 use dto::*;
 use routes::*;
+use http_kit::{ErrorDetail, ErrorResponse};
 use utoipa::OpenApi;
 
 #[derive(OpenApi)]
@@ -21,6 +22,6 @@ use utoipa::OpenApi;
         BookResponse,
         BookFileResponse,
         ImportBookResponse
-    ))
+    , ErrorResponse, ErrorDetail))
 )]
 pub struct CatalogApiDoc;

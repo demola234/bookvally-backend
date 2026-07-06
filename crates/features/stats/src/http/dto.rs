@@ -22,6 +22,7 @@ pub struct BookPaceQuery {
 // ── Responses ─────────────────────────────────────────────────────────────────
 
 #[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct WeekSummaryResponse {
     pub week_start: NaiveDate,
     pub minutes: Decimal,
@@ -45,6 +46,7 @@ impl From<WeekSummary> for WeekSummaryResponse {
 }
 
 #[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct MonthSummaryResponse {
     pub year: i16,
     pub month: i16,
@@ -68,6 +70,7 @@ impl From<MonthSummary> for MonthSummaryResponse {
 }
 
 #[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct GenreStatResponse {
     pub genre: String,
     pub books_read: i32,
@@ -85,6 +88,7 @@ impl From<GenreStat> for GenreStatResponse {
 }
 
 #[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct StreakInfoResponse {
     pub current_length: i32,
     pub longest_length: i32,
@@ -100,6 +104,7 @@ impl From<StreakInfo> for StreakInfoResponse {
 }
 
 #[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct DashboardResponse {
     pub user_id: Uuid,
     pub xp_total: i64,
@@ -127,6 +132,7 @@ impl From<Dashboard> for DashboardResponse {
 }
 
 #[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct BookPaceResponse {
     pub library_item_id: Uuid,
     pub avg_pages_per_day: Option<Decimal>,
