@@ -169,4 +169,21 @@ impl StreakRepository for PgStreakRepository {
         .await?;
         Ok(())
     }
+
+    async fn find_streaks_needing_rollover(
+        &self,
+        yesterday: NaiveDate,
+    ) -> anyhow::Result<Vec<Uuid>> {
+        let rows = sqlx::query!(
+            r#"
+            SELECT user_id FROM streaks
+            WHERE current_length > 0
+              AND (last_extended_on IS NULL OR last_extended_on < $1)
+            "#,
+            yesterday,
+        )
+        .fetch_all(&self.db)
+        .await?;
+        Ok(rows.into_iter().map(|r| r.user_id).collect())
+    }
 }

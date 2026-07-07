@@ -16,4 +16,11 @@ pub trait StreakRepository: Send + Sync {
     async fn save_activity(&self, activity: &DailyActivity) -> anyhow::Result<()>;
     async fn count_available_freezes(&self, user_id: Uuid) -> anyhow::Result<i64>;
     async fn consume_one_freeze(&self, user_id: Uuid, used_on: NaiveDate) -> anyhow::Result<()>;
+
+    /// Returns IDs of users with an active streak whose `last_extended_on` is before `yesterday`,
+    /// meaning they neither read yesterday nor have already been rolled over for that day.
+    async fn find_streaks_needing_rollover(
+        &self,
+        yesterday: NaiveDate,
+    ) -> anyhow::Result<Vec<Uuid>>;
 }

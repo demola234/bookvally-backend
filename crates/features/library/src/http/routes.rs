@@ -198,6 +198,7 @@ pub async fn update_shelf_item(
 
     let item = UpdateItem {
         repository: state.repo,
+        kafka: state.kafka,
     }
     .execute(
         id,
@@ -260,6 +261,7 @@ pub async fn log_session(
 
     let session_id = LogSession {
         repository: state.repo,
+        kafka: state.kafka,
     }
     .execute(
         id,

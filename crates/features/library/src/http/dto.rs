@@ -36,7 +36,7 @@ pub struct LogSessionRequest {
     pub mode: String,
     pub voice_id: Option<Uuid>,
     pub started_at: DateTime<Utc>,
-    pub ended_at: Option<DateTime<Utc>>,
+    pub ended_at: DateTime<Utc>,
     pub pages_read: i32,
     pub minutes: f64,
 }

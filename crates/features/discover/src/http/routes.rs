@@ -4,6 +4,7 @@ use axum::{
     routing::get,
     Router,
 };
+use cache::cache::{get_json, set_json};
 use http_kit::{v1, ApiResponse, HttpError, ErrorResponse};
 
 use crate::application::{
@@ -11,6 +12,7 @@ use crate::application::{
     get_trending::GetTrending,
     search_books::SearchBooks,
 };
+use crate::domain::{BookSearchResult, TrendingEntry};
 use crate::http::dto::*;
 use crate::wiring::DiscoverState;
 
@@ -36,8 +38,14 @@ pub async fn search_books(
     State(state): State<DiscoverState>,
     Query(q): Query<SearchQuery>,
 ) -> Result<axum::Json<ApiResponse<Vec<BookSearchResponse>>>, HttpError> {
+    let key = format!("discover:search:{}:{}:{}", q.q, q.limit.unwrap_or(20), q.offset.unwrap_or(0));
+    let mut redis = state.redis.clone();
+    if let Ok(Some(cached)) = get_json::<Vec<BookSearchResult>>(&mut redis, &key).await {
+        return Ok(ApiResponse::ok(cached.into_iter().map(BookSearchResponse::from).collect()));
+    }
     let uc = SearchBooks { repository: state.repo.clone() };
     let results = uc.execute(q.q, q.limit, q.offset).await.map_err(HttpError::from)?;
+    let _ = set_json(&mut redis, &key, &results, 120).await;
     Ok(ApiResponse::ok(results.into_iter().map(BookSearchResponse::from).collect()))
 }
 
@@ -53,8 +61,13 @@ pub async fn search_books(
 pub async fn trending(
     State(state): State<DiscoverState>,
 ) -> Result<axum::Json<ApiResponse<Vec<TrendingResponse>>>, HttpError> {
+    let mut redis = state.redis.clone();
+    if let Ok(Some(cached)) = get_json::<Vec<TrendingEntry>>(&mut redis, "discover:trending").await {
+        return Ok(ApiResponse::ok(cached.into_iter().map(TrendingResponse::from).collect()));
+    }
     let uc = GetTrending { repository: state.repo.clone() };
     let results = uc.execute().await.map_err(HttpError::from)?;
+    let _ = set_json(&mut redis, "discover:trending", &results, 300).await;
     Ok(ApiResponse::ok(results.into_iter().map(TrendingResponse::from).collect()))
 }
 
