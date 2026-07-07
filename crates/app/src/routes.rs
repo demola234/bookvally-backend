@@ -99,7 +99,7 @@ pub fn all_routes(container: Arc<Container>) -> axum::Router {
     let streaks_state = feat_streaks::wiring::StreaksState::new(
         container.db.clone(),
         container.jwt.clone(),
-        rust_decimal_macros::dec!(15), // 15 min daily goal
+        rust_decimal_macros::dec!(15),
         container.kafka.clone(),
     );
 
@@ -148,20 +148,12 @@ pub fn all_routes(container: Arc<Container>) -> axum::Router {
         );
         c
     });
-    // Post-process: serialize → strip nulls → factor allOf envelope → Arc.
-    // SwaggerUi registers its copy of the original spec at /api-docs/openapi.json (never
-    // exposed to the UI). We serve the processed spec at /docs/openapi.json from our own
-    // handler and override SwaggerUi's config to point the UI there. No middleware, no
-    // route conflict, no duplicate "default" entry in the Swagger UI dropdown.
     let processed_spec: Arc<serde_json::Value> = {
         let mut val = serde_json::to_value(&openapi).expect("openapi serialize");
         factor_envelope(&mut val);
         Arc::new(val)
     };
 
-    // No .url() call — SwaggerUi only serves its static assets (JS/CSS/HTML).
-    // The spec itself is served by our custom /docs/openapi.json route above.
-    // Config with a named URL suppresses the "default" dropdown entry.
     let swagger_ui = SwaggerUi::new("/docs").config(utoipa_swagger_ui::Config::new([
         utoipa_swagger_ui::Url::new("Book Vally API", "/docs/openapi.json"),
     ]));
@@ -217,13 +209,6 @@ fn is_envelope(schema: &serde_json::Value) -> bool {
     !props["data"].is_null() && !props["status"].is_null() && !props["message"].is_null()
 }
 
-/// Post-processes the OpenAPI JSON value to:
-/// 1. Register `ApiEnvelope` (status + message) as a shared `$ref` component.
-/// 2. Replace every inlined `{data, status, message}` response schema with
-///    `allOf: [$ref ApiEnvelope, {properties: {data: <original>}}]`.
-///
-/// This means adding a field to the envelope (e.g. `requestId`) only requires
-/// changing one `ApiEnvelope` schema entry rather than ~40 inlined copies.
 fn factor_envelope(spec: &mut serde_json::Value) {
     spec["components"]["schemas"]["ApiEnvelope"] = json!({
         "type": "object",
@@ -250,9 +235,6 @@ fn factor_envelope(spec: &mut serde_json::Value) {
 
     for (path, path_item) in paths.iter_mut() {
         for method in &methods {
-            // IMPORTANT: use get_mut, NOT path_item[method]. The Index operator on a
-            // serde_json Object inserts "key": null for missing keys, which reintroduces
-            // exactly the phantom null operations we're trying to eliminate.
             let Some(op) = path_item.get_mut(method).and_then(|v| v.as_object_mut()) else { continue };
             if path == "/v1/upload" {
                 if let Some(rb) = op.get_mut("requestBody") {
