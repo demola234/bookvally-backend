@@ -111,6 +111,4 @@ impl From<BookFile> for BookFileResponse {
 #[serde(rename_all = "camelCase")]
 pub struct ImportBookResponse {
     pub file_id: Uuid,
-    pub status: String,
-    pub message: String,
 }

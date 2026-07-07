@@ -42,7 +42,7 @@ pub fn routes() -> Router<CatalogState> {
     request_body = ImportBookRequest,
     security(("bearer_auth" = [])),
     responses(
-        (status = 202, body = ImportBookResponse),
+        (status = 202, description = "Import queued", body = inline(ApiResponse<ImportBookResponse>)),
         (status = 401, description = "Unauthorized", body = ErrorResponse, example = json!({ "error": { "code": "UNAUTHORIZED", "detail": "missing or invalid bearer token" }, "status": 401, "message": "Unauthorized" })),
         (status = 422, description = "Unsupported file format", body = ErrorResponse, example = json!({ "error": { "code": "UNPROCESSABLE_ENTITY", "detail": "validation failed: check request body" }, "status": 422, "message": "Unprocessable entity" })),
     )
@@ -51,7 +51,7 @@ pub async fn import_book(
     State(mut state): State<CatalogState>,
     JwtAuthExtractor(user): JwtAuthExtractor,
     Json(body): Json<ImportBookRequest>,
-) -> Result<(StatusCode, Json<ImportBookResponse>), HttpError> {
+) -> Result<(StatusCode, axum::Json<ApiResponse<ImportBookResponse>>), HttpError> {
     let user_id = *user.id().as_uuid();
 
     let file_id = ImportFromCloud {
@@ -73,11 +73,7 @@ pub async fn import_book(
 
     Ok((
         StatusCode::ACCEPTED,
-        Json(ImportBookResponse {
-            file_id,
-            status: "pending".into(),
-            message: "import queued — call /parse when ready".into(),
-        }),
+        ApiResponse::ok_with_message(ImportBookResponse { file_id }, "import queued — call /parse when ready"),
     ))
 }
 
