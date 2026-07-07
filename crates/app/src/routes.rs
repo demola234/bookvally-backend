@@ -1,5 +1,4 @@
 use std::sync::Arc;
-
 use axum::Router;
 use serde_json::json;
 use utoipa::openapi::security::{HttpAuthScheme, HttpBuilder, SecurityScheme};
@@ -132,21 +131,31 @@ pub fn all_routes(container: Arc<Container>) -> axum::Router {
         );
         c
     });
-    // Post-process: factor the {data,status,message} envelope out of every inlined
-    // response schema into a single shared $ref so future envelope changes touch one place.
-    let openapi_json = {
+    // Post-process: serialize → strip nulls → factor allOf envelope → Arc.
+    // SwaggerUi registers its copy of the original spec at /api-docs/openapi.json (never
+    // exposed to the UI). We serve the processed spec at /docs/openapi.json from our own
+    // handler and override SwaggerUi's config to point the UI there. No middleware, no
+    // route conflict, no duplicate "default" entry in the Swagger UI dropdown.
+    let processed_spec: Arc<serde_json::Value> = {
         let mut val = serde_json::to_value(&openapi).expect("openapi serialize");
         factor_envelope(&mut val);
         Arc::new(val)
     };
 
+    // No .url() call — SwaggerUi only serves its static assets (JS/CSS/HTML).
+    // The spec itself is served by our custom /docs/openapi.json route above.
+    // Config with a named URL suppresses the "default" dropdown entry.
+    let swagger_ui = SwaggerUi::new("/docs").config(utoipa_swagger_ui::Config::new([
+        utoipa_swagger_ui::Url::new("Book Vally API", "/docs/openapi.json"),
+    ]));
+
     Router::new()
         .route("/health", axum::routing::get(|| async { "ok" }))
-        // Serve the post-processed spec; SwaggerUi config points here.
+        // Serve the processed spec (null-stripped + allOf envelope).
         .route(
             "/docs/openapi.json",
             axum::routing::get({
-                let spec = openapi_json.clone();
+                let spec = processed_spec.clone();
                 move || async move { axum::Json((*spec).clone()) }
             }),
         )
@@ -160,10 +169,7 @@ pub fn all_routes(container: Arc<Container>) -> axum::Router {
             }
             r
         })
-        .merge(
-            SwaggerUi::new("/docs")
-                .config(utoipa_swagger_ui::Config::from("/docs/openapi.json")),
-        )
+        .merge(swagger_ui)
         .merge(feat_auth::http::routes::routes().with_state(auth_state))
         .merge(feat_profile::http::routes::routes().with_state(profile_state))
         .merge({
@@ -225,14 +231,31 @@ fn factor_envelope(spec: &mut serde_json::Value) {
     let methods = ["get", "post", "put", "patch", "delete"];
     let Some(paths) = spec["paths"].as_object_mut() else { return };
 
-    for path_item in paths.values_mut() {
+    for (path, path_item) in paths.iter_mut() {
         for method in &methods {
-            let Some(op) = path_item[method].as_object_mut() else { continue };
-            let Some(responses) = op["responses"].as_object_mut() else { continue };
+            // IMPORTANT: use get_mut, NOT path_item[method]. The Index operator on a
+            // serde_json Object inserts "key": null for missing keys, which reintroduces
+            // exactly the phantom null operations we're trying to eliminate.
+            let Some(op) = path_item.get_mut(method).and_then(|v| v.as_object_mut()) else { continue };
+            if path == "/v1/upload" {
+                if let Some(rb) = op.get_mut("requestBody") {
+                    if let Some(content) = rb.get_mut("content").and_then(|v| v.as_object_mut()) {
+                        for media in content.values_mut() {
+                            if let Some(schema) = media.get_mut("schema") {
+                                if !schema.is_null() {
+                                    *schema = json!({ "$ref": "#/components/schemas/UploadImageRequest" });
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            let Some(responses) = op.get_mut("responses").and_then(|v| v.as_object_mut()) else { continue };
             for response in responses.values_mut() {
-                let Some(content) = response["content"].as_object_mut() else { continue };
+                let Some(content) = response.get_mut("content").and_then(|v| v.as_object_mut()) else { continue };
                 for media in content.values_mut() {
-                    let schema = &mut media["schema"];
+                    let Some(schema) = media.get_mut("schema") else { continue };
                     if is_envelope(schema) {
                         let data_schema = schema["properties"]["data"].clone();
                         *schema = json!({

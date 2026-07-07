@@ -65,7 +65,7 @@ pub async fn trending(
     tag = "discover",
     security(("bearer_auth" = [])),
     responses(
-        (status = 200, description = "Friends currently reading (active within 30 min)", body = Vec<FriendNowResponse>),
+        (status = 200, description = "Friends currently reading (active within 30 min)", body = inline(ApiResponse<Vec<FriendNowResponse>>)),
         (status = 401, description = "Unauthorized", body = ErrorResponse, example = json!({ "error": { "code": "UNAUTHORIZED", "detail": "missing or invalid bearer token" }, "status": 401, "message": "Unauthorized" })),
     )
 )]

@@ -30,7 +30,7 @@ pub fn routes() -> Router<GamificationState> {
     tag = "gamification",
     security(("bearer_auth" = [])),
     responses(
-        (status = 200, description = "User game state (XP, level, gems)", body = GameStateResponse),
+        (status = 200, description = "User game state (XP, level, gems)", body = inline(ApiResponse<GameStateResponse>)),
         (status = 401, description = "Unauthorized", body = ErrorResponse, example = json!({ "error": { "code": "UNAUTHORIZED", "detail": "missing or invalid bearer token" }, "status": 401, "message": "Unauthorized" })),
     )
 )]
