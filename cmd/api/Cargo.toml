@@ -14,3 +14,4 @@ tracing     = { workspace = true }
 dotenvy     = { workspace = true }
 anyhow      = { workspace = true }
 axum        = { workspace = true }
+messaging   = { path = "../../crates/platform/messaging" }
