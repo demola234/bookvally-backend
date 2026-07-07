@@ -5,6 +5,7 @@ use axum::{
     routing::{get, patch},
     Json, Router,
 };
+use cache::cache::{del, get_json, set_json};
 use chrono::NaiveTime;
 use http_kit::{v1, HttpError, ApiResponse, ErrorResponse};
 use kernel::AppError;
@@ -20,6 +21,7 @@ use crate::application::{
     update_profile::{UpdateProfile, UpdateProfileInput},
     update_settings::{UpdateSettings, UpdateSettingsInput},
 };
+use crate::domain::profile::Profile;
 use crate::http::dto::*;
 use crate::wiring::ProfileState;
 
@@ -49,12 +51,17 @@ pub async fn get_profile(
     State(state): State<ProfileState>,
     JwtAuthExtractor(user): JwtAuthExtractor,
 ) -> Result<Json<ApiResponse<ProfileResponse>>, HttpError> {
-    let profile = GetProfile {
-        repository: state.repo,
+    let user_id = *user.id().as_uuid();
+    let key = format!("profile:{user_id}");
+    let mut redis = state.redis.clone();
+    if let Ok(Some(cached)) = get_json::<Profile>(&mut redis, &key).await {
+        return Ok(ApiResponse::ok(ProfileResponse::from(cached)));
     }
-    .execute(*user.id().as_uuid())
-    .await
-    .map_err(HttpError::from)?;
+    let profile = GetProfile { repository: state.repo }
+        .execute(user_id)
+        .await
+        .map_err(HttpError::from)?;
+    let _ = set_json(&mut redis, &key, &profile, 300).await;
     Ok(ApiResponse::ok(ProfileResponse::from(profile)))
 }
 
@@ -68,23 +75,23 @@ pub async fn update_profile(
     JwtAuthExtractor(user): JwtAuthExtractor,
     Json(body): Json<UpdateProfileRequest>,
 ) -> Result<Json<ApiResponse<ProfileResponse>>, HttpError> {
-    let profile = UpdateProfile {
-        repository: state.repo,
-    }
-    .execute(
-        *user.id().as_uuid(),
-        UpdateProfileInput {
-            bio: body.bio,
-            pronouns: body.pronouns,
-            location: body.location,
-            banner_url: body.banner_url,
-            visibility: body.visibility,
-            favorite_genres: body.favorite_genres,
-            reading_since: body.reading_since,
-        },
-    )
-    .await
-    .map_err(HttpError::from)?;
+    let user_id = *user.id().as_uuid();
+    let profile = UpdateProfile { repository: state.repo }
+        .execute(
+            user_id,
+            UpdateProfileInput {
+                bio: body.bio,
+                pronouns: body.pronouns,
+                location: body.location,
+                banner_url: body.banner_url,
+                visibility: body.visibility,
+                favorite_genres: body.favorite_genres,
+                reading_since: body.reading_since,
+            },
+        )
+        .await
+        .map_err(HttpError::from)?;
+    let _ = del(&mut state.redis.clone(), &format!("profile:{user_id}")).await;
     Ok(ApiResponse::ok(ProfileResponse::from(profile)))
 }
 

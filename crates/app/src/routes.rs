@@ -55,8 +55,11 @@ pub fn all_routes(container: Arc<Container>) -> axum::Router {
         container.kafka.clone(),
     );
 
-    let profile_state =
-        feat_profile::wiring::ProfileState::new(container.db.clone(), container.jwt.clone());
+    let profile_state = feat_profile::wiring::ProfileState::new(
+        container.db.clone(),
+        container.jwt.clone(),
+        container.redis.clone(),
+    );
 
     let catalog_state = container.storage.as_ref().map(|s| {
         feat_catalog::wiring::CatalogState::new(
@@ -68,30 +71,44 @@ pub fn all_routes(container: Arc<Container>) -> axum::Router {
     });
 
     let library_state =
-        feat_library::wiring::LibraryState::new(container.db.clone(), container.jwt.clone());
+        feat_library::wiring::LibraryState::new(container.db.clone(), container.jwt.clone(), container.kafka.clone());
 
     let tts_state = feat_tts::wiring::TtsState::new(container.db.clone(), container.jwt.clone());
 
     let plans_state =
         feat_plans::wiring::PlansState::new(container.db.clone(), container.jwt.clone());
 
-    let discover_state =
-        feat_discover::wiring::DiscoverState::new(container.db.clone(), container.jwt.clone());
+    let discover_state = feat_discover::wiring::DiscoverState::new(
+        container.db.clone(),
+        container.jwt.clone(),
+        container.redis.clone(),
+    );
 
-    let social_state =
-        feat_social::wiring::SocialState::new(container.db.clone(), container.jwt.clone());
+    let social_state = feat_social::wiring::SocialState::new(
+        container.db.clone(),
+        container.jwt.clone(),
+        container.kafka.clone(),
+    );
 
-    let stats_state =
-        feat_stats::wiring::StatsState::new(container.db.clone(), container.jwt.clone());
+    let stats_state = feat_stats::wiring::StatsState::new(
+        container.db.clone(),
+        container.jwt.clone(),
+        container.redis.clone(),
+    );
 
     let streaks_state = feat_streaks::wiring::StreaksState::new(
         container.db.clone(),
         container.jwt.clone(),
         rust_decimal_macros::dec!(15), // 15 min daily goal
+        container.kafka.clone(),
     );
 
-    let gamification_state =
-        feat_gamification::wiring::GamificationState::new(container.db.clone(), container.jwt.clone());
+    let gamification_state = feat_gamification::wiring::GamificationState::new(
+        container.db.clone(),
+        container.jwt.clone(),
+        container.kafka.clone(),
+        container.redis.clone(),
+    );
 
     let upload_state = container.storage.as_ref().map(|s| UploadState {
         storage: s.clone(),

@@ -1,8 +1,9 @@
 use chrono::{DateTime, Utc};
 use kernel::UserId;
+use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-#[derive(Debug, Clone, sqlx::FromRow)]
+#[derive(Debug, Clone, sqlx::FromRow, Serialize, Deserialize)]
 pub struct Session {
     pub id: Uuid,
     #[sqlx(try_from = "Uuid")]

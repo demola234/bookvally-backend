@@ -86,6 +86,7 @@ pub async fn refresh_token(
         repository: state.repo.clone(),
         jwt: state.jwt.clone(),
         refresh_ttl_secs: state.refresh_ttl_secs,
+        redis: state.redis.clone(),
     };
 
     let pair = uc.execute(body.access_token).await.map_err(|e| {

@@ -4,6 +4,7 @@ use axum::{
     routing::get,
     Json, Router,
 };
+use cache::cache::{get_json, set_json};
 use http_kit::{v1, HttpError, ApiResponse, ErrorResponse};
 use kernel::AppError;
 use uuid::Uuid;
@@ -12,6 +13,7 @@ use crate::application::{
     get_league_standing::GetLeagueStanding,
     ports::GamificationRepository,
 };
+use crate::domain::LeaderboardEntry;
 use crate::http::dto::*;
 use crate::wiring::GamificationState;
 
@@ -114,7 +116,13 @@ pub async fn leaderboard(
     JwtAuthExtractor(_user): JwtAuthExtractor,
     Path(cohort_id): Path<Uuid>,
 ) -> Result<Json<Vec<LeaderboardEntryResponse>>, HttpError> {
+    let key = format!("leaderboard:{cohort_id}");
+    let mut redis = state.redis.clone();
+    if let Ok(Some(cached)) = get_json::<Vec<LeaderboardEntry>>(&mut redis, &key).await {
+        return Ok(Json(cached.into_iter().map(LeaderboardEntryResponse::from).collect()));
+    }
     let uc = GetLeagueStanding { repository: state.repo.clone() };
     let board = uc.leaderboard(cohort_id).await.map_err(HttpError::from)?;
+    let _ = set_json(&mut redis, &key, &board, 60).await;
     Ok(Json(board.into_iter().map(LeaderboardEntryResponse::from).collect()))
 }

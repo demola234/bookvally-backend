@@ -1,6 +1,8 @@
+use serde::{Deserialize, Serialize};
 use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LeagueStanding {
     pub membership_id: Uuid,
     pub cohort_id: Uuid,
@@ -12,6 +14,7 @@ pub struct LeagueStanding {
     pub joined_at: DateTime<Utc>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LeaderboardEntry {
     pub user_id: Uuid,
     pub display_name: Option<String>,

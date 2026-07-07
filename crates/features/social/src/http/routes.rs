@@ -5,8 +5,10 @@ use axum::{
     routing::{delete, get, post, put},
     Json, Router,
 };
+use chrono::Utc;
 use http_kit::{v1, HttpError, ApiResponse, ErrorResponse};
 use kernel::AppError;
+use messaging::SOCIAL_EVENT;
 use uuid::Uuid;
 
 use crate::application::{
@@ -15,6 +17,7 @@ use crate::application::{
     send_invite::SendInvite,
 };
 use crate::domain::{FriendshipStatus, InviteChannel};
+use crate::events::{FriendAccepted, FRIEND_ACCEPTED};
 use crate::http::dto::*;
 use crate::wiring::SocialState;
 
@@ -50,10 +53,10 @@ pub fn routes() -> Router<SocialState> {
 pub async fn list_friends(
     State(state): State<SocialState>,
     JwtAuthExtractor(user): JwtAuthExtractor,
-) -> Result<Json<Vec<FriendResponse>>, HttpError> {
+) -> Result<Json<ApiResponse<Vec<FriendResponse>>>, HttpError> {
     let user_id = *user.id().as_uuid();
     let friends = state.repo.list_friends(user_id).await.map_err(AppError::internal).map_err(HttpError::from)?;
-    Ok(Json(friends.into_iter().map(FriendResponse::from).collect()))
+    Ok(ApiResponse::ok(friends.into_iter().map(FriendResponse::from).collect()))
 }
 
 #[utoipa::path(
@@ -95,10 +98,10 @@ pub async fn add_friend(
 pub async fn list_pending(
     State(state): State<SocialState>,
     JwtAuthExtractor(user): JwtAuthExtractor,
-) -> Result<Json<Vec<FriendResponse>>, HttpError> {
+) -> Result<Json<ApiResponse<Vec<FriendResponse>>>, HttpError> {
     let user_id = *user.id().as_uuid();
     let pending = state.repo.list_pending_requests(user_id).await.map_err(AppError::internal).map_err(HttpError::from)?;
-    Ok(Json(pending.into_iter().map(FriendResponse::from).collect()))
+    Ok(ApiResponse::ok(pending.into_iter().map(FriendResponse::from).collect()))
 }
 
 #[utoipa::path(
@@ -128,6 +131,26 @@ pub async fn respond_friend(
         .await
         .map_err(AppError::internal)
         .map_err(HttpError::from)?;
+
+    if friendship.status == FriendshipStatus::Accepted {
+        let event = kernel::EventEnvelope::new(
+            FRIEND_ACCEPTED,
+            FriendAccepted {
+                requester_id: friendship.requester_id,
+                addressee_id: friendship.addressee_id,
+                friendship_id: friendship.id,
+                accepted_at: Utc::now(),
+            },
+        );
+        if let Err(e) = state
+            .kafka
+            .publish(SOCIAL_EVENT, &friendship.requester_id.to_string(), &event)
+            .await
+        {
+            tracing::warn!("failed to publish friend.accepted: {e}");
+        }
+    }
+
     let profile = crate::domain::FriendProfile {
         user_id: friendship.requester_id,
         display_name: None,

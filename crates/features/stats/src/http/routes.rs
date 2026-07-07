@@ -4,6 +4,7 @@ use axum::{
     routing::get,
     Json, Router,
 };
+use cache::cache::{get_json, set_json};
 use http_kit::{v1, HttpError, ApiResponse, ErrorResponse};
 
 use crate::application::{
@@ -11,6 +12,7 @@ use crate::application::{
     ports::StatsRepository,
     project_analytics::ProjectAnalytics,
 };
+use crate::domain::Dashboard;
 use crate::http::dto::*;
 use crate::wiring::StatsState;
 
@@ -38,8 +40,14 @@ pub async fn dashboard(
     JwtAuthExtractor(user): JwtAuthExtractor,
 ) -> Result<Json<ApiResponse<DashboardResponse>>, HttpError> {
     let user_id = *user.id().as_uuid();
+    let key = format!("stats:dashboard:{user_id}");
+    let mut redis = state.redis.clone();
+    if let Ok(Some(cached)) = get_json::<Dashboard>(&mut redis, &key).await {
+        return Ok(ApiResponse::ok(DashboardResponse::from(cached)));
+    }
     let uc = GetDashboard { repository: state.repo.clone() };
     let dash = uc.execute(user_id).await.map_err(HttpError::from)?;
+    let _ = set_json(&mut redis, &key, &dash, 600).await;
     Ok(ApiResponse::ok(DashboardResponse::from(dash)))
 }
 
@@ -58,7 +66,7 @@ pub async fn weekly_history(
     State(state): State<StatsState>,
     JwtAuthExtractor(user): JwtAuthExtractor,
     Query(q): Query<HistoryQuery>,
-) -> Result<Json<Vec<WeekSummaryResponse>>, HttpError> {
+) -> Result<Json<ApiResponse<Vec<WeekSummaryResponse>>>, HttpError> {
     let user_id = *user.id().as_uuid();
     let weeks = q.limit.unwrap_or(8).clamp(1, 52);
     let rows = state
@@ -67,7 +75,7 @@ pub async fn weekly_history(
         .await
         .map_err(kernel::AppError::internal)
         .map_err(HttpError::from)?;
-    Ok(Json(rows.into_iter().map(WeekSummaryResponse::from).collect()))
+    Ok(ApiResponse::ok(rows.into_iter().map(WeekSummaryResponse::from).collect()))
 }
 
 #[utoipa::path(
@@ -85,7 +93,7 @@ pub async fn monthly_history(
     State(state): State<StatsState>,
     JwtAuthExtractor(user): JwtAuthExtractor,
     Query(q): Query<HistoryQuery>,
-) -> Result<Json<Vec<MonthSummaryResponse>>, HttpError> {
+) -> Result<Json<ApiResponse<Vec<MonthSummaryResponse>>>, HttpError> {
     let user_id = *user.id().as_uuid();
     let months = q.limit.unwrap_or(12).clamp(1, 24);
     let rows = state
@@ -94,7 +102,7 @@ pub async fn monthly_history(
         .await
         .map_err(kernel::AppError::internal)
         .map_err(HttpError::from)?;
-    Ok(Json(rows.into_iter().map(MonthSummaryResponse::from).collect()))
+    Ok(ApiResponse::ok(rows.into_iter().map(MonthSummaryResponse::from).collect()))
 }
 
 #[utoipa::path(

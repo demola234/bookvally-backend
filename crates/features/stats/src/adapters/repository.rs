@@ -289,4 +289,55 @@ impl StatsRepository for PgStatsRepository {
             projected_finish_on: r.projected_finish_on,
         }))
     }
+
+    async fn record_reading_session(
+        &self,
+        user_id: Uuid,
+        week_start: NaiveDate,
+        year: i16,
+        month: i16,
+        minutes: Decimal,
+        pages: i32,
+    ) -> anyhow::Result<()> {
+        sqlx::query!(
+            r#"
+            INSERT INTO weekly_reading_summaries (user_id, week_start, minutes, pages, sessions)
+            VALUES ($1, $2, $3, $4, 1)
+            ON CONFLICT (user_id, week_start)
+            DO UPDATE SET
+                minutes  = weekly_reading_summaries.minutes  + EXCLUDED.minutes,
+                pages    = weekly_reading_summaries.pages    + EXCLUDED.pages,
+                sessions = weekly_reading_summaries.sessions + 1,
+                updated_at = now()
+            "#,
+            user_id,
+            week_start,
+            minutes,
+            pages,
+        )
+        .execute(&self.db)
+        .await?;
+
+        sqlx::query!(
+            r#"
+            INSERT INTO monthly_reading_summaries (user_id, year, month, minutes, pages, sessions)
+            VALUES ($1, $2, $3, $4, $5, 1)
+            ON CONFLICT (user_id, year, month)
+            DO UPDATE SET
+                minutes  = monthly_reading_summaries.minutes  + EXCLUDED.minutes,
+                pages    = monthly_reading_summaries.pages    + EXCLUDED.pages,
+                sessions = monthly_reading_summaries.sessions + 1,
+                updated_at = now()
+            "#,
+            user_id,
+            year as i32,
+            month as i32,
+            minutes,
+            pages,
+        )
+        .execute(&self.db)
+        .await?;
+
+        Ok(())
+    }
 }
