@@ -222,10 +222,10 @@ pub async fn create_invite(
 pub async fn list_invites(
     State(state): State<SocialState>,
     JwtAuthExtractor(user): JwtAuthExtractor,
-) -> Result<Json<Vec<InviteResponse>>, HttpError> {
+) -> Result<Json<ApiResponse<Vec<InviteResponse>>>, HttpError> {
     let user_id = *user.id().as_uuid();
     let invites = state.repo.list_invites(user_id).await.map_err(AppError::internal).map_err(HttpError::from)?;
-    Ok(Json(invites.into_iter().map(InviteResponse::from).collect()))
+    Ok(ApiResponse::ok(invites.into_iter().map(InviteResponse::from).collect()))
 }
 
 #[utoipa::path(
@@ -272,7 +272,7 @@ pub async fn list_notifications(
     State(state): State<SocialState>,
     JwtAuthExtractor(user): JwtAuthExtractor,
     Query(q): Query<NotificationsQuery>,
-) -> Result<Json<Vec<NotificationResponse>>, HttpError> {
+) -> Result<Json<ApiResponse<Vec<NotificationResponse>>>, HttpError> {
     let user_id = *user.id().as_uuid();
     let notifs = state
         .repo
@@ -280,7 +280,7 @@ pub async fn list_notifications(
         .await
         .map_err(AppError::internal)
         .map_err(HttpError::from)?;
-    Ok(Json(notifs.into_iter().map(NotificationResponse::from).collect()))
+    Ok(ApiResponse::ok(notifs.into_iter().map(NotificationResponse::from).collect()))
 }
 
 #[utoipa::path(

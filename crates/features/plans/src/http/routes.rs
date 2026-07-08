@@ -47,7 +47,7 @@ pub fn routes() -> Router<PlansState> {
 pub async fn list_plans(
     State(state): State<PlansState>,
     Query(q): Query<ListPlansQuery>,
-) -> Result<Json<Vec<PlanResponse>>, HttpError> {
+) -> Result<Json<ApiResponse<Vec<PlanResponse>>>, HttpError> {
     let plans = state
         .repo
         .list_plans(q.category, q.official_only.unwrap_or(false))
@@ -55,7 +55,7 @@ pub async fn list_plans(
         .map_err(AppError::internal)
         .map_err(HttpError::from)?;
 
-    Ok(Json(plans.into_iter().map(PlanResponse::from).collect()))
+    Ok(ApiResponse::ok(plans.into_iter().map(PlanResponse::from).collect()))
 }
 
 #[utoipa::path(
@@ -161,7 +161,7 @@ pub async fn subscribe(
     JwtAuthExtractor(user): JwtAuthExtractor,
     Path(plan_id): Path<Uuid>,
     Json(body): Json<SubscribeRequest>,
-) -> Result<(StatusCode, Json<SubscriptionResponse>), HttpError> {
+) -> Result<(StatusCode, Json<ApiResponse<SubscriptionResponse>>), HttpError> {
     let user_id = *user.id().as_uuid();
 
     // Conflict if already subscribed
@@ -185,7 +185,7 @@ pub async fn subscribe(
         .map_err(AppError::internal)
         .map_err(HttpError::from)?;
 
-    Ok((StatusCode::CREATED, Json(SubscriptionResponse::from(sub))))
+    Ok((StatusCode::CREATED, ApiResponse::ok(SubscriptionResponse::from(sub))))
 }
 
 #[utoipa::path(
@@ -202,7 +202,7 @@ pub async fn subscribe(
 pub async fn list_subscriptions(
     State(state): State<PlansState>,
     JwtAuthExtractor(user): JwtAuthExtractor,
-) -> Result<Json<Vec<SubscriptionResponse>>, HttpError> {
+) -> Result<Json<ApiResponse<Vec<SubscriptionResponse>>>, HttpError> {
     let subs = state
         .repo
         .list_subscriptions(*user.id().as_uuid())
@@ -210,7 +210,7 @@ pub async fn list_subscriptions(
         .map_err(AppError::internal)
         .map_err(HttpError::from)?;
 
-    Ok(Json(
+    Ok(ApiResponse::ok(
         subs.into_iter().map(SubscriptionResponse::from).collect(),
     ))
 }
@@ -264,7 +264,7 @@ pub async fn get_progress(
     State(state): State<PlansState>,
     JwtAuthExtractor(_user): JwtAuthExtractor,
     Path(sub_id): Path<Uuid>,
-) -> Result<Json<Vec<ProgressResponse>>, HttpError> {
+) -> Result<Json<ApiResponse<Vec<ProgressResponse>>>, HttpError> {
     let progress = state
         .repo
         .get_progress(sub_id)
@@ -272,7 +272,7 @@ pub async fn get_progress(
         .map_err(AppError::internal)
         .map_err(HttpError::from)?;
 
-    Ok(Json(
+    Ok(ApiResponse::ok(
         progress.into_iter().map(ProgressResponse::from).collect(),
     ))
 }

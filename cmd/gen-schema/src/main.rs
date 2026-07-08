@@ -1,9 +1,5 @@
-use app::routes::ApiDoc;
-use utoipa::OpenApi;
-
 fn main() {
-    let doc = ApiDoc::openapi()
-        .to_pretty_json()
-        .expect("serialize openapi");
+    let spec = app::routes::build_openapi_spec();
+    let doc = serde_json::to_string_pretty(&spec).expect("serialize openapi");
     println!("{doc}");
 }

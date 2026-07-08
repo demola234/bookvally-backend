@@ -54,10 +54,7 @@ pub async fn login_oauth(
             None,
         )
         .await
-        .map_err(|e| {
-            tracing::error!("login_oauth error: {e:#}");
-            HttpError::from(e)
-        })?;
+        .map_err(HttpError::from)?;
 
     Ok(ApiResponse::ok(TokenResponse {
         access_token: pair.access_token,
@@ -89,10 +86,7 @@ pub async fn refresh_token(
         redis: state.redis.clone(),
     };
 
-    let pair = uc.execute(body.access_token).await.map_err(|e| {
-        tracing::error!("refresh_token error: {e:#}");
-        HttpError::from(e)
-    })?;
+    let pair = uc.execute(body.access_token).await.map_err(HttpError::from)?;
 
     Ok(ApiResponse::ok(TokenResponse {
         access_token: pair.access_token,
@@ -127,10 +121,7 @@ pub async fn revoke_session(
 
     uc.execute(auth_user.id(), body.access_token)
         .await
-        .map_err(|e| {
-            tracing::error!("revoke_session error: {e:#}");
-            HttpError::from(e)
-        })?;
+        .map_err(HttpError::from)?;
 
     Ok(StatusCode::NO_CONTENT)
 }
@@ -165,10 +156,7 @@ pub async fn register_device(
         body.app_version,
     )
     .await
-    .map_err(|e| {
-        tracing::error!("register_device error: {e:#}");
-        HttpError::from(e)
-    })?;
+    .map_err(HttpError::from)?;
 
     Ok(StatusCode::NO_CONTENT)
 }
