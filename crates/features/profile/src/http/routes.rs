@@ -170,14 +170,14 @@ pub async fn update_settings(
 pub async fn list_reminders(
     State(state): State<ProfileState>,
     JwtAuthExtractor(user): JwtAuthExtractor,
-) -> Result<Json<Vec<ReminderResponse>>, HttpError> {
+) -> Result<Json<ApiResponse<Vec<ReminderResponse>>>, HttpError> {
     let reminders = ListReminders {
         repository: state.repo,
     }
     .execute(*user.id().as_uuid())
     .await
     .map_err(HttpError::from)?;
-    Ok(Json(
+    Ok(ApiResponse::ok(
         reminders.into_iter().map(ReminderResponse::from).collect(),
     ))
 }

@@ -64,7 +64,7 @@ pub async fn game_state(
 pub async fn list_achievements(
     State(state): State<GamificationState>,
     JwtAuthExtractor(user): JwtAuthExtractor,
-) -> Result<Json<Vec<UserAchievementResponse>>, HttpError> {
+) -> Result<Json<ApiResponse<Vec<UserAchievementResponse>>>, HttpError> {
     let user_id = *user.id().as_uuid();
     let achievements = state
         .repo
@@ -72,7 +72,7 @@ pub async fn list_achievements(
         .await
         .map_err(AppError::internal)
         .map_err(HttpError::from)?;
-    Ok(Json(achievements.into_iter().map(UserAchievementResponse::from).collect()))
+    Ok(ApiResponse::ok(achievements.into_iter().map(UserAchievementResponse::from).collect()))
 }
 
 #[utoipa::path(
@@ -115,14 +115,14 @@ pub async fn leaderboard(
     State(state): State<GamificationState>,
     JwtAuthExtractor(_user): JwtAuthExtractor,
     Path(cohort_id): Path<Uuid>,
-) -> Result<Json<Vec<LeaderboardEntryResponse>>, HttpError> {
+) -> Result<Json<ApiResponse<Vec<LeaderboardEntryResponse>>>, HttpError> {
     let key = format!("leaderboard:{cohort_id}");
     let mut redis = state.redis.clone();
     if let Ok(Some(cached)) = get_json::<Vec<LeaderboardEntry>>(&mut redis, &key).await {
-        return Ok(Json(cached.into_iter().map(LeaderboardEntryResponse::from).collect()));
+        return Ok(ApiResponse::ok(cached.into_iter().map(LeaderboardEntryResponse::from).collect()));
     }
     let uc = GetLeagueStanding { repository: state.repo.clone() };
     let board = uc.leaderboard(cohort_id).await.map_err(HttpError::from)?;
     let _ = set_json(&mut redis, &key, &board, 60).await;
-    Ok(Json(board.into_iter().map(LeaderboardEntryResponse::from).collect()))
+    Ok(ApiResponse::ok(board.into_iter().map(LeaderboardEntryResponse::from).collect()))
 }

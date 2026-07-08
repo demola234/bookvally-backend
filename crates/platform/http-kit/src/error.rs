@@ -51,6 +51,18 @@ impl IntoResponse for HttpError {
             ),
         };
 
+        match &e {
+            AppError::Internal(err) => {
+                tracing::error!(status = status.as_u16(), code, error = %err, "request failed")
+            }
+            AppError::Unauthorized | AppError::Forbidden => {
+                tracing::warn!(status = status.as_u16(), code, detail = %detail, "request rejected")
+            }
+            AppError::NotFound(_) | AppError::UnprocessableEntity(_) => {
+                tracing::info!(status = status.as_u16(), code, detail = %detail, "request failed")
+            }
+        }
+
         let body = ErrorResponse {
             error: ErrorDetail { code: code.to_string(), detail },
             status: status.as_u16() as i32,

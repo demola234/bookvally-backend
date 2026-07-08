@@ -43,6 +43,42 @@ use crate::upload::{upload_image, UploadImageRequest, UploadResponse, UploadStat
 )]
 pub struct ApiDoc;
 
+/// Builds the merged, envelope-factored OpenAPI spec used by both the
+/// `/docs/openapi.json` route and the `gen-schema` binary.
+pub fn build_openapi_spec() -> serde_json::Value {
+    let mut openapi = ApiDoc::openapi();
+    openapi.merge(feat_auth::http::AuthApiDoc::openapi());
+    openapi.merge(feat_profile::http::ProfileApiDoc::openapi());
+    openapi.merge(feat_catalog::http::CatalogApiDoc::openapi());
+    openapi.merge(feat_library::http::LibraryApiDoc::openapi());
+    openapi.merge(feat_reader::http::ReaderApiDoc::openapi());
+    openapi.merge(feat_tts::http::TtsApiDoc::openapi());
+    openapi.merge(feat_plans::http::PlansApiDoc::openapi());
+    openapi.merge(feat_discover::http::DiscoverApiDoc::openapi());
+    openapi.merge(feat_social::http::SocialApiDoc::openapi());
+    openapi.merge(feat_stats::http::StatsApiDoc::openapi());
+    openapi.merge(feat_streaks::http::StreaksApiDoc::openapi());
+    openapi.merge(feat_gamification::http::GamificationApiDoc::openapi());
+
+    openapi.components = Some({
+        let mut c = openapi.components.take().unwrap_or_default();
+        c.add_security_scheme(
+            "bearer_auth",
+            SecurityScheme::Http(
+                HttpBuilder::new()
+                    .scheme(HttpAuthScheme::Bearer)
+                    .bearer_format("JWT")
+                    .build(),
+            ),
+        );
+        c
+    });
+
+    let mut val = serde_json::to_value(&openapi).expect("openapi serialize");
+    factor_envelope(&mut val);
+    val
+}
+
 pub fn all_routes(container: Arc<Container>) -> axum::Router {
     use http_kit::{request_id_layer, trace_layer};
 
@@ -121,38 +157,7 @@ pub fn all_routes(container: Arc<Container>) -> axum::Router {
         container.kafka.clone(),
     );
 
-    let mut openapi = ApiDoc::openapi();
-    openapi.merge(feat_auth::http::AuthApiDoc::openapi());
-    openapi.merge(feat_profile::http::ProfileApiDoc::openapi());
-    openapi.merge(feat_catalog::http::CatalogApiDoc::openapi());
-    openapi.merge(feat_library::http::LibraryApiDoc::openapi());
-    openapi.merge(feat_reader::http::ReaderApiDoc::openapi());
-    openapi.merge(feat_tts::http::TtsApiDoc::openapi());
-    openapi.merge(feat_plans::http::PlansApiDoc::openapi());
-    openapi.merge(feat_discover::http::DiscoverApiDoc::openapi());
-    openapi.merge(feat_social::http::SocialApiDoc::openapi());
-    openapi.merge(feat_stats::http::StatsApiDoc::openapi());
-    openapi.merge(feat_streaks::http::StreaksApiDoc::openapi());
-    openapi.merge(feat_gamification::http::GamificationApiDoc::openapi());
-
-    openapi.components = Some({
-        let mut c = openapi.components.take().unwrap_or_default();
-        c.add_security_scheme(
-            "bearer_auth",
-            SecurityScheme::Http(
-                HttpBuilder::new()
-                    .scheme(HttpAuthScheme::Bearer)
-                    .bearer_format("JWT")
-                    .build(),
-            ),
-        );
-        c
-    });
-    let processed_spec: Arc<serde_json::Value> = {
-        let mut val = serde_json::to_value(&openapi).expect("openapi serialize");
-        factor_envelope(&mut val);
-        Arc::new(val)
-    };
+    let processed_spec: Arc<serde_json::Value> = Arc::new(build_openapi_spec());
 
     let swagger_ui = SwaggerUi::new("/docs").config(utoipa_swagger_ui::Config::new([
         utoipa_swagger_ui::Url::new("Book Vally API", "/docs/openapi.json"),
