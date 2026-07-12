@@ -3,11 +3,13 @@ use axum::Router;
 use serde_json::json;
 use utoipa::openapi::security::{HttpAuthScheme, HttpBuilder, SecurityScheme};
 use utoipa::OpenApi;
+use tower_governor::GovernorLayer;
 use utoipa_swagger_ui::SwaggerUi;
 
 use http_kit::{ErrorDetail, ErrorResponse};
 
 use crate::container::Container;
+use crate::push_test::{send_test_push, PushTestState, SendTestPushRequest};
 use crate::upload::{upload_image, UploadImageRequest, UploadResponse, UploadState};
 
 #[derive(OpenApi)]
@@ -32,10 +34,11 @@ use crate::upload::{upload_image, UploadImageRequest, UploadResponse, UploadStat
         (name = "social",       description = "Friends, invites, notifications, push"),
         (name = "stats",        description = "Dashboard and analytics projections"),
         (name = "profile",      description = "Profile, settings, reminders"),
-        (name = "upload",       description = "Central image upload with blurhash")
+        (name = "upload",       description = "Central image upload with blurhash"),
+        (name = "debug",        description = "Debug-only endpoints, not for production use")
     ),
-    paths(crate::upload::upload_image),
-    components(schemas(UploadResponse, UploadImageRequest, ErrorResponse, ErrorDetail)),
+    paths(crate::upload::upload_image, crate::push_test::send_test_push),
+    components(schemas(UploadResponse, UploadImageRequest, ErrorResponse, ErrorDetail, SendTestPushRequest)),
     servers(
         (url = "http://localhost:8080", description = "Local development"),
         (url = "https://api.bookvally.com", description = "Production"),
@@ -124,6 +127,7 @@ pub fn all_routes(container: Arc<Container>) -> axum::Router {
         container.db.clone(),
         container.jwt.clone(),
         container.kafka.clone(),
+        container.push.clone(),
     );
 
     let stats_state = feat_stats::wiring::StatsState::new(
@@ -150,6 +154,11 @@ pub fn all_routes(container: Arc<Container>) -> axum::Router {
         storage: s.clone(),
         jwt: container.jwt.clone(),
     });
+
+    let push_test_state = PushTestState {
+        push: container.push.clone(),
+        jwt: container.jwt.clone(),
+    };
 
     let reader_state = feat_reader::wiring::ReaderState::new(
         container.db.clone(),
@@ -183,8 +192,16 @@ pub fn all_routes(container: Arc<Container>) -> axum::Router {
             }
             r
         })
+        .route(
+            "/v1/debug/push",
+            axum::routing::post(send_test_push).with_state(push_test_state),
+        )
         .merge(swagger_ui)
-        .merge(feat_auth::http::routes::routes().with_state(auth_state))
+        .merge(
+            feat_auth::http::routes::routes()
+                .with_state(auth_state)
+                .layer(GovernorLayer::new(http_kit::auth_rate_limit_config())),
+        )
         .merge(feat_profile::http::routes::routes().with_state(profile_state))
         .merge({
             let mut r = axum::Router::new();
@@ -204,6 +221,7 @@ pub fn all_routes(container: Arc<Container>) -> axum::Router {
         .merge(feat_gamification::http::routes::routes().with_state(gamification_state))
         .layer(trace_layer())
         .layer(request_id_layer())
+        .layer(GovernorLayer::new(http_kit::global_rate_limit_config()))
         .with_state(container)
 }
 
