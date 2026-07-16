@@ -132,13 +132,11 @@ impl CatalogRepository for PgCatalogRepository {
     }
 
     async fn list_books(&self, user_id: Uuid) -> anyhow::Result<Vec<Book>> {
-        // books joined via book_files to scope to this user
+        // scope to books that have at least one file owned by this user
         let rows = sqlx::query_as::<_, BookRow>(&format!(
-            "SELECT DISTINCT b.{SELECT_COLS}
-             FROM books b
-             JOIN book_files bf ON bf.book_id = b.id
-             WHERE bf.user_id = $1
-             ORDER BY b.created_at DESC",
+            "SELECT {SELECT_COLS} FROM books
+             WHERE id IN (SELECT DISTINCT book_id FROM book_files WHERE user_id = $1)
+             ORDER BY created_at DESC",
         ))
         .bind(user_id)
         .fetch_all(&self.pool)

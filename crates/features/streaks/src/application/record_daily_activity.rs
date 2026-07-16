@@ -113,6 +113,10 @@ mod tests {
             *self.freeze_used.lock().unwrap() = Some(date);
             Ok(())
         }
+
+        async fn find_streaks_needing_rollover(&self, _: NaiveDate) -> anyhow::Result<Vec<Uuid>> {
+            Ok(vec![])
+        }
     }
 
     fn date(d: u32) -> NaiveDate {

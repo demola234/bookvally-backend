@@ -63,6 +63,11 @@ pub struct StorageConfig {
     pub public_url: Option<String>,
 }
 
+#[derive(Debug, Deserialize, Clone)]
+pub struct PushConfig {
+    pub fcm_service_account_path: String,
+}
+
 // root config
 
 #[derive(Debug, Deserialize, Clone)]
@@ -75,6 +80,7 @@ pub struct AppConfig {
     pub streaks: StreaksConfig,
     pub telemetry: TelemetryConfig,
     pub storage: Option<StorageConfig>,
+    pub push: Option<PushConfig>,
 }
 
 impl AppConfig {

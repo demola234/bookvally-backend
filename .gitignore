@@ -12,6 +12,7 @@
 *.bak
 *.war
 /config/development.toml
+/secrets/
 
 *.dll
 /config/production.toml

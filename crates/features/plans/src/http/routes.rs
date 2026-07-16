@@ -5,7 +5,7 @@ use axum::{
     routing::{get, post},
     Json, Router,
 };
-use http_kit::{v1, HttpError};
+use http_kit::{v1, HttpError, ApiResponse, ErrorResponse};
 use kernel::AppError;
 use uuid::Uuid;
 
@@ -36,17 +36,18 @@ pub fn routes() -> Router<PlansState> {
 
 #[utoipa::path(
     get,
+    summary = "List reading plans",
     path = "/v1/plans",
     tag = "plans",
     params(ListPlansQuery),
     responses(
-        (status = 200, description = "List of reading plans", body = Vec<PlanResponse>),
+        (status = 200, description = "List of reading plans", body = inline(ApiResponse<Vec<PlanResponse>>)),
     )
 )]
 pub async fn list_plans(
     State(state): State<PlansState>,
     Query(q): Query<ListPlansQuery>,
-) -> Result<Json<Vec<PlanResponse>>, HttpError> {
+) -> Result<Json<ApiResponse<Vec<PlanResponse>>>, HttpError> {
     let plans = state
         .repo
         .list_plans(q.category, q.official_only.unwrap_or(false))
@@ -54,19 +55,20 @@ pub async fn list_plans(
         .map_err(AppError::internal)
         .map_err(HttpError::from)?;
 
-    Ok(Json(plans.into_iter().map(PlanResponse::from).collect()))
+    Ok(ApiResponse::ok(plans.into_iter().map(PlanResponse::from).collect()))
 }
 
 #[utoipa::path(
     post,
+    summary = "Create reading plan",
     path = "/v1/plans",
     tag = "plans",
     request_body = CreatePlanRequest,
     security(("bearer_auth" = [])),
     responses(
-        (status = 201, description = "Plan created", body = PlanDetailResponse),
-        (status = 401, description = "Unauthorized"),
-        (status = 422, description = "day count mismatch"),
+        (status = 201, description = "Plan created", body = inline(ApiResponse<PlanDetailResponse>)),
+        (status = 401, description = "Unauthorized", body = ErrorResponse, example = json!({ "error": { "code": "UNAUTHORIZED", "detail": "missing or invalid bearer token" }, "status": 401, "message": "Unauthorized" })),
+        (status = 422, description = "day count mismatch", body = ErrorResponse, example = json!({ "error": { "code": "UNPROCESSABLE_ENTITY", "detail": "validation failed: check request body" }, "status": 422, "message": "Unprocessable entity" })),
     )
 )]
 pub async fn create_plan(
@@ -114,18 +116,19 @@ pub async fn create_plan(
 
 #[utoipa::path(
     get,
+    summary = "Get reading plan details",
     path = "/v1/plans/{id}",
     tag = "plans",
     params(("id" = Uuid, Path, description = "Plan ID")),
     responses(
-        (status = 200, description = "Plan detail", body = PlanDetailResponse),
-        (status = 404, description = "Not found"),
+        (status = 200, description = "Plan detail", body = inline(ApiResponse<PlanDetailResponse>)),
+        (status = 404, description = "Not found", body = ErrorResponse, example = json!({ "error": { "code": "NOT_FOUND", "detail": "the requested resource was not found" }, "status": 404, "message": "Not found" })),
     )
 )]
 pub async fn get_plan(
     State(state): State<PlansState>,
     Path(id): Path<Uuid>,
-) -> Result<Json<PlanDetailResponse>, HttpError> {
+) -> Result<Json<ApiResponse<PlanDetailResponse>>, HttpError> {
     let detail = state
         .repo
         .get_plan(id)
@@ -134,22 +137,23 @@ pub async fn get_plan(
         .map_err(HttpError::from)?
         .ok_or_else(|| HttpError::from(AppError::not_found("plan")))?;
 
-    Ok(Json(PlanDetailResponse::from(detail)))
+    Ok(ApiResponse::ok(PlanDetailResponse::from(detail)))
 }
 
 // ── Subscriptions ─────────────────────────────────────────────────────────────
 
 #[utoipa::path(
     post,
+    summary = "Subscribe to reading plan",
     path = "/v1/plans/{id}/subscribe",
     tag = "plans",
     params(("id" = Uuid, Path, description = "Plan ID")),
     request_body = SubscribeRequest,
     security(("bearer_auth" = [])),
     responses(
-        (status = 201, description = "Subscribed", body = SubscriptionResponse),
-        (status = 401, description = "Unauthorized"),
-        (status = 422, description = "Already subscribed"),
+        (status = 201, description = "Subscribed", body = inline(ApiResponse<SubscriptionResponse>)),
+        (status = 401, description = "Unauthorized", body = ErrorResponse, example = json!({ "error": { "code": "UNAUTHORIZED", "detail": "missing or invalid bearer token" }, "status": 401, "message": "Unauthorized" })),
+        (status = 422, description = "Already subscribed", body = ErrorResponse, example = json!({ "error": { "code": "UNPROCESSABLE_ENTITY", "detail": "validation failed: check request body" }, "status": 422, "message": "Unprocessable entity" })),
     )
 )]
 pub async fn subscribe(
@@ -157,7 +161,7 @@ pub async fn subscribe(
     JwtAuthExtractor(user): JwtAuthExtractor,
     Path(plan_id): Path<Uuid>,
     Json(body): Json<SubscribeRequest>,
-) -> Result<(StatusCode, Json<SubscriptionResponse>), HttpError> {
+) -> Result<(StatusCode, Json<ApiResponse<SubscriptionResponse>>), HttpError> {
     let user_id = *user.id().as_uuid();
 
     // Conflict if already subscribed
@@ -181,23 +185,24 @@ pub async fn subscribe(
         .map_err(AppError::internal)
         .map_err(HttpError::from)?;
 
-    Ok((StatusCode::CREATED, Json(SubscriptionResponse::from(sub))))
+    Ok((StatusCode::CREATED, ApiResponse::ok(SubscriptionResponse::from(sub))))
 }
 
 #[utoipa::path(
     get,
+    summary = "List my plan subscriptions",
     path = "/v1/plans/subscriptions",
     tag = "plans",
     security(("bearer_auth" = [])),
     responses(
-        (status = 200, description = "User subscriptions", body = Vec<SubscriptionResponse>),
-        (status = 401, description = "Unauthorized"),
+        (status = 200, description = "User subscriptions", body = inline(ApiResponse<Vec<SubscriptionResponse>>)),
+        (status = 401, description = "Unauthorized", body = ErrorResponse, example = json!({ "error": { "code": "UNAUTHORIZED", "detail": "missing or invalid bearer token" }, "status": 401, "message": "Unauthorized" })),
     )
 )]
 pub async fn list_subscriptions(
     State(state): State<PlansState>,
     JwtAuthExtractor(user): JwtAuthExtractor,
-) -> Result<Json<Vec<SubscriptionResponse>>, HttpError> {
+) -> Result<Json<ApiResponse<Vec<SubscriptionResponse>>>, HttpError> {
     let subs = state
         .repo
         .list_subscriptions(*user.id().as_uuid())
@@ -205,7 +210,7 @@ pub async fn list_subscriptions(
         .map_err(AppError::internal)
         .map_err(HttpError::from)?;
 
-    Ok(Json(
+    Ok(ApiResponse::ok(
         subs.into_iter().map(SubscriptionResponse::from).collect(),
     ))
 }
@@ -214,16 +219,17 @@ pub async fn list_subscriptions(
 
 #[utoipa::path(
     post,
+    summary = "Mark plan day as complete",
     path = "/v1/plans/subscriptions/{sub_id}/progress",
     tag = "plans",
     params(("sub_id" = Uuid, Path, description = "Subscription ID")),
     request_body = MarkDayRequest,
     security(("bearer_auth" = [])),
     responses(
-        (status = 201, description = "Day marked complete", body = ProgressResponse),
-        (status = 401, description = "Unauthorized"),
-        (status = 403, description = "Forbidden"),
-        (status = 404, description = "Subscription or plan not found"),
+        (status = 201, description = "Day marked complete", body = inline(ApiResponse<ProgressResponse>)),
+        (status = 401, description = "Unauthorized", body = ErrorResponse, example = json!({ "error": { "code": "UNAUTHORIZED", "detail": "missing or invalid bearer token" }, "status": 401, "message": "Unauthorized" })),
+        (status = 403, description = "Forbidden", body = ErrorResponse, example = json!({ "error": { "code": "FORBIDDEN", "detail": "you do not have permission to perform this action" }, "status": 403, "message": "Forbidden" })),
+        (status = 404, description = "Subscription or plan not found", body = ErrorResponse, example = json!({ "error": { "code": "NOT_FOUND", "detail": "the requested resource was not found" }, "status": 404, "message": "Not found" })),
     )
 )]
 pub async fn mark_day_complete(
@@ -244,20 +250,21 @@ pub async fn mark_day_complete(
 
 #[utoipa::path(
     get,
+    summary = "Get my plan progress",
     path = "/v1/plans/subscriptions/{sub_id}/progress",
     tag = "plans",
     params(("sub_id" = Uuid, Path, description = "Subscription ID")),
     security(("bearer_auth" = [])),
     responses(
-        (status = 200, description = "Progress entries", body = Vec<ProgressResponse>),
-        (status = 401, description = "Unauthorized"),
+        (status = 200, description = "Progress entries", body = inline(ApiResponse<Vec<ProgressResponse>>)),
+        (status = 401, description = "Unauthorized", body = ErrorResponse, example = json!({ "error": { "code": "UNAUTHORIZED", "detail": "missing or invalid bearer token" }, "status": 401, "message": "Unauthorized" })),
     )
 )]
 pub async fn get_progress(
     State(state): State<PlansState>,
     JwtAuthExtractor(_user): JwtAuthExtractor,
     Path(sub_id): Path<Uuid>,
-) -> Result<Json<Vec<ProgressResponse>>, HttpError> {
+) -> Result<Json<ApiResponse<Vec<ProgressResponse>>>, HttpError> {
     let progress = state
         .repo
         .get_progress(sub_id)
@@ -265,7 +272,7 @@ pub async fn get_progress(
         .map_err(AppError::internal)
         .map_err(HttpError::from)?;
 
-    Ok(Json(
+    Ok(ApiResponse::ok(
         progress.into_iter().map(ProgressResponse::from).collect(),
     ))
 }
@@ -274,15 +281,16 @@ pub async fn get_progress(
 
 #[utoipa::path(
     post,
+    summary = "Create reading group",
     path = "/v1/plans/{id}/groups",
     tag = "plans",
     params(("id" = Uuid, Path, description = "Plan ID")),
     request_body = CreateGroupRequest,
     security(("bearer_auth" = [])),
     responses(
-        (status = 201, description = "Group created", body = GroupResponse),
-        (status = 401, description = "Unauthorized"),
-        (status = 404, description = "Plan not found"),
+        (status = 201, description = "Group created", body = inline(ApiResponse<GroupResponse>)),
+        (status = 401, description = "Unauthorized", body = ErrorResponse, example = json!({ "error": { "code": "UNAUTHORIZED", "detail": "missing or invalid bearer token" }, "status": 401, "message": "Unauthorized" })),
+        (status = 404, description = "Plan not found", body = ErrorResponse, example = json!({ "error": { "code": "NOT_FOUND", "detail": "the requested resource was not found" }, "status": 404, "message": "Not found" })),
     )
 )]
 pub async fn create_group(
@@ -312,14 +320,15 @@ pub async fn create_group(
 
 #[utoipa::path(
     post,
+    summary = "Join reading group",
     path = "/v1/plans/groups/join",
     tag = "plans",
     request_body = JoinGroupRequest,
     security(("bearer_auth" = [])),
     responses(
-        (status = 201, description = "Joined group", body = GroupMemberResponse),
-        (status = 401, description = "Unauthorized"),
-        (status = 404, description = "Invite code not found"),
+        (status = 201, description = "Joined group", body = inline(ApiResponse<GroupMemberResponse>)),
+        (status = 401, description = "Unauthorized", body = ErrorResponse, example = json!({ "error": { "code": "UNAUTHORIZED", "detail": "missing or invalid bearer token" }, "status": 401, "message": "Unauthorized" })),
+        (status = 404, description = "Invite code not found", body = ErrorResponse, example = json!({ "error": { "code": "NOT_FOUND", "detail": "the requested resource was not found" }, "status": 404, "message": "Not found" })),
     )
 )]
 pub async fn join_group(

@@ -6,6 +6,7 @@ use uuid::Uuid;
 // Requests
 
 #[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct SaveProgressRequest {
     pub current_page: i32,
     pub current_locator: Option<String>,
@@ -13,6 +14,7 @@ pub struct SaveProgressRequest {
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct EndSessionRequest {
     pub mode: String,
     pub voice_id: Option<Uuid>,
@@ -23,6 +25,7 @@ pub struct EndSessionRequest {
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct CreateHighlightRequest {
     pub color: String,
     pub locator_start: String,
@@ -31,6 +34,7 @@ pub struct CreateHighlightRequest {
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct AddBookmarkRequest {
     pub locator: String,
     pub page: Option<i32>,
@@ -40,6 +44,7 @@ pub struct AddBookmarkRequest {
 // Responses
 
 #[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct CreatedResponse {
     pub id: Uuid,
 }
@@ -51,6 +56,7 @@ impl CreatedResponse {
 }
 
 #[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct HighlightResponse {
     pub id: Uuid,
     pub library_item_id: Uuid,
@@ -63,6 +69,7 @@ pub struct HighlightResponse {
 }
 
 #[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct BookmarkResponse {
     pub id: Uuid,
     pub library_item_id: Uuid,

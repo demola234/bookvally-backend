@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
 #[derive(Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct OAuthLoginRequest {
     pub provider: String,
     pub provider_account_id: String,
@@ -10,16 +11,19 @@ pub struct OAuthLoginRequest {
 }
 
 #[derive(Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct RefreshRequest {
     pub access_token: String,
 }
 
 #[derive(Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct RevokeRequest {
     pub access_token: String,
 }
 
 #[derive(Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct RegisterDeviceRequest {
     pub platform: String,
     pub device_name: Option<String>,
@@ -28,6 +32,7 @@ pub struct RegisterDeviceRequest {
 }
 
 #[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct TokenResponse {
     pub access_token: String,
     pub refresh_token: String,

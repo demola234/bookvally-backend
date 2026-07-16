@@ -1,6 +1,7 @@
 pub mod dto;
 pub mod routes;
 
+use http_kit::{ErrorDetail, ErrorResponse};
 use utoipa::OpenApi;
 
 use crate::http::dto::*;
@@ -34,6 +35,8 @@ use crate::http::dto::*;
         MarkDayRequest,
         CreateGroupRequest,
         JoinGroupRequest,
+        ErrorResponse,
+        ErrorDetail,
     ))
 )]
 pub struct PlansApiDoc;

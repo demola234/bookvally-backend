@@ -6,7 +6,7 @@ use axum::{
     Json, Router,
 };
 use cache::cache::{del, get_json, set_json};
-use http_kit::{v1, HttpError};
+use http_kit::{v1, HttpError, ApiResponse, ErrorResponse};
 use kernel::AppError;
 use uuid::Uuid;
 
@@ -38,20 +38,20 @@ pub fn routes() -> Router<CatalogState> {
         .route("/catalog/books/{id}/parse", post(parse_book)))
 }
 
-#[utoipa::path(post, path = "/v1/catalog/books/import", tag = "catalog",
+#[utoipa::path(post, summary = "Import book from cloud storage", path = "/v1/catalog/books/import", tag = "catalog",
     request_body = ImportBookRequest,
     security(("bearer_auth" = [])),
     responses(
-        (status = 202, body = ImportBookResponse),
-        (status = 401, description = "Unauthorized"),
-        (status = 422, description = "Unsupported file format"),
+        (status = 202, description = "Import queued", body = inline(ApiResponse<ImportBookResponse>)),
+        (status = 401, description = "Unauthorized", body = ErrorResponse, example = json!({ "error": { "code": "UNAUTHORIZED", "detail": "missing or invalid bearer token" }, "status": 401, "message": "Unauthorized" })),
+        (status = 422, description = "Unsupported file format", body = ErrorResponse, example = json!({ "error": { "code": "UNPROCESSABLE_ENTITY", "detail": "validation failed: check request body" }, "status": 422, "message": "Unprocessable entity" })),
     )
 )]
 pub async fn import_book(
     State(mut state): State<CatalogState>,
     JwtAuthExtractor(user): JwtAuthExtractor,
     Json(body): Json<ImportBookRequest>,
-) -> Result<(StatusCode, Json<ImportBookResponse>), HttpError> {
+) -> Result<(StatusCode, axum::Json<ApiResponse<ImportBookResponse>>), HttpError> {
     let user_id = *user.id().as_uuid();
 
     let file_id = ImportFromCloud {
@@ -73,27 +73,23 @@ pub async fn import_book(
 
     Ok((
         StatusCode::ACCEPTED,
-        Json(ImportBookResponse {
-            file_id,
-            status: "pending".into(),
-            message: "import queued — call /parse when ready".into(),
-        }),
+        ApiResponse::ok_with_message(ImportBookResponse { file_id }, "import queued — call /parse when ready"),
     ))
 }
 
-#[utoipa::path(get, path = "/v1/catalog/books", tag = "catalog",
+#[utoipa::path(get, summary = "List all books", path = "/v1/catalog/books", tag = "catalog",
     security(("bearer_auth" = [])),
-    responses((status = 200, body = Vec<BookResponse>), (status = 401, description = "Unauthorized"))
+    responses((status = 200, body = inline(ApiResponse<Vec<BookResponse>>)), (status = 401, description = "Unauthorized", body = ErrorResponse, example = json!({ "error": { "code": "UNAUTHORIZED", "detail": "missing or invalid bearer token" }, "status": 401, "message": "Unauthorized" })))
 )]
 pub async fn list_books(
     State(mut state): State<CatalogState>,
     JwtAuthExtractor(user): JwtAuthExtractor,
-) -> Result<Json<Vec<BookResponse>>, HttpError> {
+) -> Result<Json<ApiResponse<Vec<BookResponse>>>, HttpError> {
     let user_id = *user.id().as_uuid();
     let key = books_list_key(user_id);
 
     if let Ok(Some(cached)) = get_json::<Vec<BookResponse>>(&mut state.redis, &key).await {
-        return Ok(Json(cached));
+        return Ok(ApiResponse::ok(cached));
     }
 
     let books = state
@@ -108,23 +104,23 @@ pub async fn list_books(
         .await
         .ok();
 
-    Ok(Json(response))
+    Ok(ApiResponse::ok(response))
 }
 
-#[utoipa::path(get, path = "/v1/catalog/books/{id}", tag = "catalog",
+#[utoipa::path(get, summary = "Get book details", path = "/v1/catalog/books/{id}", tag = "catalog",
     params(("id" = Uuid, Path, description = "Book ID")),
     security(("bearer_auth" = [])),
-    responses((status = 200, body = BookResponse), (status = 404, description = "Not found"))
+    responses((status = 200, body = inline(ApiResponse<BookResponse>)), (status = 404, description = "Not found", body = ErrorResponse, example = json!({ "error": { "code": "NOT_FOUND", "detail": "the requested resource was not found" }, "status": 404, "message": "Not found" })))
 )]
 pub async fn get_book(
     State(mut state): State<CatalogState>,
     JwtAuthExtractor(_user): JwtAuthExtractor,
     Path(id): Path<Uuid>,
-) -> Result<Json<BookResponse>, HttpError> {
+) -> Result<Json<ApiResponse<BookResponse>>, HttpError> {
     let key = book_key(id);
 
     if let Ok(Some(cached)) = get_json::<BookResponse>(&mut state.redis, &key).await {
-        return Ok(Json(cached));
+        return Ok(ApiResponse::ok(cached));
     }
 
     let book = GetBook {
@@ -139,13 +135,13 @@ pub async fn get_book(
         .await
         .ok();
 
-    Ok(Json(response))
+    Ok(ApiResponse::ok(response))
 }
 
-#[utoipa::path(delete, path = "/v1/catalog/books/{id}", tag = "catalog",
+#[utoipa::path(delete, summary = "Delete book", path = "/v1/catalog/books/{id}", tag = "catalog",
     params(("id" = Uuid, Path, description = "Book ID")),
     security(("bearer_auth" = [])),
-    responses((status = 204, description = "Deleted"), (status = 404, description = "Not found"))
+    responses((status = 204, description = "Deleted"), (status = 404, description = "Not found", body = ErrorResponse, example = json!({ "error": { "code": "NOT_FOUND", "detail": "the requested resource was not found" }, "status": 404, "message": "Not found" })))
 )]
 pub async fn delete_book(
     State(mut state): State<CatalogState>,
@@ -167,20 +163,20 @@ pub async fn delete_book(
     Ok(StatusCode::NO_CONTENT)
 }
 
-#[utoipa::path(get, path = "/v1/catalog/books/{id}/cover", tag = "catalog",
+#[utoipa::path(get, summary = "Get book cover image URL", path = "/v1/catalog/books/{id}/cover", tag = "catalog",
     params(("id" = Uuid, Path, description = "Book ID")),
     security(("bearer_auth" = [])),
-    responses((status = 200, body = String, description = "Cover URL"), (status = 404, description = "Not found"))
+    responses((status = 200, body = String, description = "Cover URL"), (status = 404, description = "Not found", body = ErrorResponse, example = json!({ "error": { "code": "NOT_FOUND", "detail": "the requested resource was not found" }, "status": 404, "message": "Not found" })))
 )]
 pub async fn get_book_cover(
     State(mut state): State<CatalogState>,
     JwtAuthExtractor(_user): JwtAuthExtractor,
     Path(id): Path<Uuid>,
-) -> Result<Json<serde_json::Value>, HttpError> {
+) -> Result<Json<ApiResponse<serde_json::Value>>, HttpError> {
     let key = book_key(id);
 
     if let Ok(Some(cached)) = get_json::<BookResponse>(&mut state.redis, &key).await {
-        return Ok(Json(serde_json::json!({ "cover_url": cached.cover_url })));
+        return Ok(ApiResponse::ok(serde_json::json!({ "cover_url": cached.cover_url })));
     }
 
     let book = GetBook {
@@ -195,13 +191,13 @@ pub async fn get_book_cover(
         .await
         .ok();
 
-    Ok(Json(serde_json::json!({ "cover_url": response.cover_url })))
+    Ok(ApiResponse::ok(serde_json::json!({ "cover_url": response.cover_url })))
 }
 
-#[utoipa::path(post, path = "/v1/catalog/books/{id}/parse", tag = "catalog",
+#[utoipa::path(post, summary = "Parse book for TTS", path = "/v1/catalog/books/{id}/parse", tag = "catalog",
     params(("id" = Uuid, Path, description = "BookFile ID")),
     security(("bearer_auth" = [])),
-    responses((status = 202, description = "Parsing started"), (status = 404, description = "Not found"))
+    responses((status = 202, description = "Parsing started"), (status = 404, description = "Not found", body = ErrorResponse, example = json!({ "error": { "code": "NOT_FOUND", "detail": "the requested resource was not found" }, "status": 404, "message": "Not found" })))
 )]
 pub async fn parse_book(
     State(mut state): State<CatalogState>,

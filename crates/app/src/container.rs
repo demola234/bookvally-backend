@@ -1,6 +1,8 @@
 use anyhow::Result;
 use auth_kit::JwtConfig;
 use cache::ConnectionManager;
+use feat_social::application::ports::PushGateway;
+use feat_social::adapters::push_gateway::{FcmPushGateway, NoopPushGateway};
 use messaging::KafkaProducer;
 use persistence::PgPool;
 use std::sync::Arc;
@@ -16,6 +18,7 @@ pub struct Container {
     pub kafka: Arc<KafkaProducer>,
     pub jwt: JwtConfig,
     pub storage: Option<Arc<dyn StorageService>>,
+    pub push: Arc<dyn PushGateway>,
 }
 
 impl Container {
@@ -53,6 +56,14 @@ impl Container {
             }
         };
 
+        let push: Arc<dyn PushGateway> = match &config.push {
+            Some(p) => Arc::new(FcmPushGateway::new(&p.fcm_service_account_path, db.clone())),
+            None => {
+                tracing::warn!("no push config found, push notifications disabled");
+                Arc::new(NoopPushGateway)
+            }
+        };
+
         Ok(Arc::new(Self {
             config,
             db,
@@ -60,6 +71,7 @@ impl Container {
             kafka,
             jwt,
             storage,
+            push,
         }))
     }
 }

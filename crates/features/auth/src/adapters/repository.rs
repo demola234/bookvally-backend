@@ -121,7 +121,11 @@ impl AuthRepository for PgAuthRepository {
         let id = sqlx::query_scalar::<_, Uuid>(
             r#"INSERT INTO devices (id, user_id, device_name, platform, push_token, app_version, last_seen_at)
                VALUES ($1, $2, $3, $4::device_platform, $5, $6, COALESCE($7, now()))
-               ON CONFLICT (id) DO UPDATE SET last_seen_at = now()
+               ON CONFLICT (user_id, push_token) DO UPDATE
+                   SET device_name = EXCLUDED.device_name,
+                       platform    = EXCLUDED.platform,
+                       app_version = EXCLUDED.app_version,
+                       last_seen_at = now()
                RETURNING id"#,
         )
             .bind(device.id)

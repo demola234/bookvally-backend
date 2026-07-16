@@ -2,6 +2,7 @@ pub mod config;
 pub mod consumers;
 pub mod container;
 pub mod jobs;
+pub mod push_test;
 pub mod routes;
 pub mod shutdown;
 pub mod telemetry;

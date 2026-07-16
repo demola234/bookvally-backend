@@ -7,6 +7,7 @@ edition.workspace = true
 
 kernel      = { workspace = true }
 persistence = { workspace = true }
+cache       = { workspace = true }
 auth-kit    = { workspace = true }
 http-kit    = { workspace = true }
 messaging   = { workspace = true }
@@ -20,4 +21,7 @@ thiserror   = { workspace = true }
 async-trait = { workspace = true }
 tracing     = { workspace = true }
 sqlx        = { workspace = true }
-tokio       = { workspace = true }
+tokio        = { workspace = true }
+anyhow       = { workspace = true }
+utoipa       = { workspace = true }
+rust_decimal = { workspace = true }

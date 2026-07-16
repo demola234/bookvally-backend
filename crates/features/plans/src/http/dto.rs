@@ -11,6 +11,7 @@ use crate::domain::{
 // ── Query params ──────────────────────────────────────────────────────────────
 
 #[derive(Debug, Deserialize, IntoParams)]
+#[serde(rename_all = "camelCase")]
 pub struct ListPlansQuery {
     pub category: Option<String>,
     pub official_only: Option<bool>,
@@ -19,6 +20,7 @@ pub struct ListPlansQuery {
 // ── Request bodies ────────────────────────────────────────────────────────────
 
 #[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct CreateDayItemRequest {
     pub book_id: Option<Uuid>,
     pub from_locator: Option<String>,
@@ -27,6 +29,7 @@ pub struct CreateDayItemRequest {
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct CreateDayRequest {
     pub day_number: i32,
     pub title: Option<String>,
@@ -36,6 +39,7 @@ pub struct CreateDayRequest {
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct CreatePlanRequest {
     pub title: String,
     pub description: Option<String>,
@@ -46,21 +50,25 @@ pub struct CreatePlanRequest {
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct SubscribeRequest {
     pub group_id: Option<Uuid>,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct MarkDayRequest {
     pub plan_day_id: Uuid,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct CreateGroupRequest {
     pub name: Option<String>,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct JoinGroupRequest {
     pub invite_code: String,
 }
@@ -68,6 +76,7 @@ pub struct JoinGroupRequest {
 // ── Response types ────────────────────────────────────────────────────────────
 
 #[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct PlanResponse {
     pub id: Uuid,
     pub title: String,
@@ -97,6 +106,7 @@ impl From<ReadingPlan> for PlanResponse {
 }
 
 #[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct PlanDayItemResponse {
     pub id: Uuid,
     pub book_id: Option<Uuid>,
@@ -118,6 +128,7 @@ impl From<PlanDayItem> for PlanDayItemResponse {
 }
 
 #[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct PlanDayResponse {
     pub id: Uuid,
     pub day_number: i32,
@@ -139,6 +150,7 @@ impl From<(PlanDay, Vec<PlanDayItem>)> for PlanDayResponse {
 }
 
 #[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct PlanDetailResponse {
     #[serde(flatten)]
     pub plan: PlanResponse,
@@ -155,6 +167,7 @@ impl From<PlanDetail> for PlanDetailResponse {
 }
 
 #[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct SubscriptionResponse {
     pub id: Uuid,
     pub plan_id: Uuid,
@@ -180,6 +193,7 @@ impl From<PlanSubscription> for SubscriptionResponse {
 }
 
 #[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct ProgressResponse {
     pub id: Uuid,
     pub plan_day_id: Uuid,
@@ -197,6 +211,7 @@ impl From<PlanProgress> for ProgressResponse {
 }
 
 #[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct GroupResponse {
     pub id: Uuid,
     pub plan_id: Uuid,
@@ -220,6 +235,7 @@ impl From<PlanGroup> for GroupResponse {
 }
 
 #[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct GroupMemberResponse {
     pub id: Uuid,
     pub group_id: Uuid,
