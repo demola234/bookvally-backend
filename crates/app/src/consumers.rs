@@ -12,14 +12,17 @@ use uuid::Uuid;
 
 use feat_auth::events::{UserDeleted, UserRegistered, USER_DELETED, USER_REGISTERED};
 use feat_gamification::consumers::GamificationEventConsumer;
+use feat_notifications::application::dispatch::PushDispatcher;
+use feat_notifications::commands::{PushRequested, PUSH_REQUESTED};
+use feat_notifications::consumers::NotificationsConsumer;
 use feat_profile::adapters::PgProfileRepository;
 use feat_profile::consumers::ProfileEventConsumer;
-use feat_social::consumers::NotificationsConsumer;
 use feat_stats::consumers::StatsEventConsumer;
 use feat_streaks::consumers::StreaksEventConsumer;
 use kernel::EventEnvelope;
 use messaging::{
-    KafkaConsumer, AUTH_EVENTS, CATALOG_EVENT, GAMIFICATION_EVENT, READING_EVENT, SOCIAL_EVENT,
+    KafkaConsumer, AUTH_EVENTS, CATALOG_EVENT, GAMIFICATION_EVENT, NOTIFICATION_COMMAND,
+    READING_EVENT, SOCIAL_EVENT,
 };
 use persistence::PgPool;
 
@@ -80,6 +83,7 @@ impl ReadingSessionLoggedPayload {
 pub fn spawn_consumers(container: Arc<Container>) {
     let pool = container.db.clone();
     spawn_notifications_consumer(&container);
+    spawn_push_dispatcher(&container);
 
     let profile = Arc::new(ProfileEventConsumer {
         repository: PgProfileRepository::new(pool.clone()),
@@ -249,7 +253,6 @@ fn spawn_notifications_consumer(container: &Arc<Container>) {
 
     let notifications = Arc::new(NotificationsConsumer {
         pool: container.db.clone(),
-        push: container.push.clone(),
     });
     spawn_consumer(
         container,
@@ -265,7 +268,7 @@ fn spawn_notifications_consumer(container: &Arc<Container>) {
             let h = notifications.clone();
             async move {
                 let id = env.id;
-                if feat_social::consumers::is_stale(env.occurred_at) {
+                if feat_notifications::consumers::is_stale(env.occurred_at) {
                     debug!(event_id = %id, event_type = %env.event_type, "notifications: stale event skipped");
                     return Ok(());
                 }
@@ -315,6 +318,34 @@ fn spawn_notifications_consumer(container: &Arc<Container>) {
                 if !applied {
                     debug!(event_id = %id, "notifications: duplicate event skipped");
                 }
+                Ok(())
+            }
+        },
+    );
+}
+
+/// Sends the pushes queued by notifications (`notification.command`).
+fn spawn_push_dispatcher(container: &Arc<Container>) {
+    let dispatcher = Arc::new(PushDispatcher {
+        pool: container.db.clone(),
+        push: container.push.clone(),
+    });
+    spawn_consumer(
+        container,
+        "push",
+        "push-dispatcher",
+        &[NOTIFICATION_COMMAND],
+        move |env| {
+            let d = dispatcher.clone();
+            async move {
+                if env.event_type != PUSH_REQUESTED {
+                    return Ok(());
+                }
+                let requested_at = env.occurred_at;
+                let id = env.id;
+                let cmd: PushRequested = payload(env)?;
+                let outcome = d.dispatch(requested_at, &cmd).await?;
+                debug!(event_id = %id, user_id = %cmd.user_id, ?outcome, "push dispatched");
                 Ok(())
             }
         },

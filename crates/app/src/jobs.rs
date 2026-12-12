@@ -21,11 +21,8 @@ pub fn spawn_jobs(container: Arc<Container>) {
 
     feat_gamification::jobs::spawn_league_close(container.db.clone(), Duration::from_secs(5 * 60));
 
-    feat_social::jobs::spawn_reminders(
-        container.db.clone(),
-        container.push.clone(),
-        Duration::from_secs(60),
-    );
+    feat_notifications::jobs::spawn_reminders(container.db.clone(), Duration::from_secs(60));
+    feat_notifications::jobs::spawn_retention(container.db.clone(), Duration::from_secs(60 * 60));
 
     spawn_streak_rollover(
         container.db.clone(),

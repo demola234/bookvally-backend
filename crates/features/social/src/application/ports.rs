@@ -1,10 +1,7 @@
 use async_trait::async_trait;
 use uuid::Uuid;
 
-use crate::domain::{
-    FriendProfile, Friendship, FriendshipStatus, Invite, InviteChannel, Notification, PushMessage,
-    UserCard,
-};
+use crate::domain::{FriendProfile, Friendship, FriendshipStatus, Invite, InviteChannel, UserCard};
 
 #[async_trait]
 pub trait SocialRepository: Send + Sync + 'static {
@@ -88,33 +85,4 @@ pub trait SocialRepository: Send + Sync + 'static {
     async fn accept_invite(&self, code: &str, accepted_by: Uuid) -> anyhow::Result<Option<Invite>>;
 
     async fn list_invites(&self, inviter_id: Uuid) -> anyhow::Result<Vec<Invite>>;
-
-    // Notifications
-    async fn list_notifications(
-        &self,
-        user_id: Uuid,
-        unread_only: bool,
-    ) -> anyhow::Result<Vec<Notification>>;
-
-    async fn mark_notification_read(
-        &self,
-        notification_id: Uuid,
-        user_id: Uuid,
-    ) -> anyhow::Result<()>;
-
-    async fn mark_all_notifications_read(&self, user_id: Uuid) -> anyhow::Result<()>;
-
-    async fn create_notification(
-        &self,
-        user_id: Uuid,
-        kind: &str,
-        actor_id: Option<Uuid>,
-        book_id: Option<Uuid>,
-        payload: Option<serde_json::Value>,
-    ) -> anyhow::Result<Notification>;
-}
-
-#[async_trait]
-pub trait PushGateway: Send + Sync + 'static {
-    async fn send(&self, user_id: Uuid, message: &PushMessage) -> anyhow::Result<()>;
 }

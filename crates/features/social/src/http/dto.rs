@@ -1,9 +1,9 @@
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use utoipa::{IntoParams, ToSchema};
+use utoipa::ToSchema;
 use uuid::Uuid;
 
-use crate::domain::{FriendProfile, Invite, Notification};
+use crate::domain::{FriendProfile, Invite};
 
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -24,12 +24,6 @@ pub struct RespondFriendRequest {
 pub struct CreateInviteRequest {
     pub channel: String,
     pub invited_email: Option<String>,
-}
-
-#[derive(Debug, Deserialize, IntoParams)]
-#[serde(rename_all = "camelCase")]
-pub struct NotificationsQuery {
-    pub unread_only: Option<bool>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -83,35 +77,6 @@ impl From<Invite> for InviteResponse {
             status: i.status,
             created_at: i.created_at,
             accepted_at: i.accepted_at,
-        }
-    }
-}
-
-#[derive(Debug, Serialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct NotificationResponse {
-    pub id: Uuid,
-    pub kind: String,
-    pub actor_id: Option<Uuid>,
-    pub book_id: Option<Uuid>,
-    /// Polymorphic extra data — shape varies by notification kind.
-    /// Intentionally untyped; use `kind` to determine the expected structure.
-    #[schema(value_type = Object, additional_properties = true, nullable = true)]
-    pub payload: Option<serde_json::Value>,
-    pub read_at: Option<DateTime<Utc>>,
-    pub created_at: DateTime<Utc>,
-}
-
-impl From<Notification> for NotificationResponse {
-    fn from(n: Notification) -> Self {
-        Self {
-            id: n.id,
-            kind: n.kind,
-            actor_id: n.actor_id,
-            book_id: n.book_id,
-            payload: n.payload,
-            read_at: n.read_at,
-            created_at: n.created_at,
         }
     }
 }

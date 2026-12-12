@@ -19,6 +19,7 @@ members = [
     "crates/features/discover",
     "crates/features/gamification",
     "crates/features/library",
+    "crates/features/notifications",
     "crates/features/plans",
     "crates/features/profile",
     "crates/features/reader",
@@ -112,6 +113,7 @@ feat-catalog      = { path = "crates/features/catalog" }
 feat-discover     = { path = "crates/features/discover" }
 feat-gamification = { path = "crates/features/gamification" }
 feat-library      = { path = "crates/features/library" }
+feat-notifications = { path = "crates/features/notifications" }
 feat-plans        = { path = "crates/features/plans" }
 feat-profile      = { path = "crates/features/profile" }
 feat-reader       = { path = "crates/features/reader" }

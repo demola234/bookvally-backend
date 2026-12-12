@@ -5,8 +5,8 @@ use axum::Json;
 use serde::Deserialize;
 
 use auth_kit::{JwtAuthExtractor, JwtConfig};
-use feat_social::application::ports::PushGateway;
-use feat_social::domain::PushMessage;
+use feat_notifications::application::ports::PushGateway;
+use feat_notifications::domain::PushMessage;
 use http_kit::{ErrorResponse, HttpError};
 use kernel::AppError;
 
@@ -55,6 +55,7 @@ pub async fn send_test_push(
                 title: body.title,
                 body: body.body,
                 data: [("kind".to_string(), "test".to_string())].into(),
+                collapse_key: None,
             },
         )
         .await
