@@ -33,3 +33,19 @@ rollover_interval_secs = 900  # sweep for missed local days every 15 min
 service_name    = "bookvally-api"
 service_version = "0.1.0"
 otlp_endpoint   = "http://localhost:4317"
+
+# Server-side narration (on-device "standard" voices need none of this).
+# Engines are off unless configured; secrets belong in env vars, e.g.
+# APP__TTS__ELEVENLABS__API_KEY.
+[tts]
+workers              = 2
+neural_monthly_chars = 2000000   # ~35 h of listening per user per month
+pro_monthly_chars    = 150000    # ~3 h
+
+# [tts.openai_speech]            # voices with provider = 'openai_speech'
+# base_url = "http://localhost:8880"   # e.g. self-hosted Kokoro-FastAPI
+# model    = "kokoro"
+
+# [tts.elevenlabs]               # voices with provider = 'elevenlabs'
+# model         = "eleven_flash_v2_5"
+# output_format = "mp3_44100_64"

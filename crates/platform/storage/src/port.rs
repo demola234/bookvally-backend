@@ -25,6 +25,8 @@ pub trait StorageService: Send + Sync {
     /// Size of the object at `key`, or `None` if there isn't one.
     async fn object_size(&self, key: &str) -> Result<Option<i64>, StorageError>;
     async fn download(&self, key: &str) -> Result<Vec<u8>, StorageError>;
+    /// A time-limited GET URL for a private object.
+    async fn presign_download(&self, key: &str, ttl_secs: u32) -> Result<String, StorageError>;
     async fn delete(&self, key: &str) -> Result<(), StorageError>;
     /// The public URL an object at `key` is served from.
     fn public_url(&self, key: &str) -> String;

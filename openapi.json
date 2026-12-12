@@ -107,6 +107,102 @@
         ],
         "type": "object"
       },
+      "AudioChunkResponse": {
+        "properties": {
+          "chapter": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "charCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "sequence": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "status": {
+            "description": "`ready` (play `url`), `pending` (ask again shortly), `failed` or\n`quota_exceeded` (use the on-device voice for this chunk), `skipped`\n(nothing to say).",
+            "example": "ready",
+            "type": "string"
+          },
+          "url": {
+            "description": "Expires after an hour; ask again for a fresh one.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "chapter",
+          "sequence",
+          "charCount",
+          "status"
+        ],
+        "type": "object"
+      },
+      "AudioWindowRequest": {
+        "properties": {
+          "chapter": {
+            "description": "Where playback is: the first chunk to return.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "count": {
+            "description": "Chunks to return and queue, from that position (1-20, default 5).\nChunks run about a minute each.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "sequence": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "voiceId": {
+            "description": "A `neural` or `pro` voice (`standard` voices play on the device).",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "voiceId"
+        ],
+        "type": "object"
+      },
+      "AudioWindowResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AudioChunkResponse"
+            },
+            "type": "array"
+          },
+          "quotaLimit": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "quotaUsed": {
+            "description": "Characters of new narration charged this month for the voice's tier.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "retryAfterMs": {
+            "description": "Set while any chunk is pending: when to ask again.",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "quotaUsed",
+          "quotaLimit"
+        ],
+        "type": "object"
+      },
       "BookCoverResponse": {
         "properties": {
           "coverUrl": {
@@ -12055,6 +12151,157 @@
         "summary": "Get a user's streak",
         "tags": [
           "streaks"
+        ]
+      }
+    },
+    "/v1/tts/books/{file_id}/audio": {
+      "post": {
+        "description": "Returns audio for the chunks from the given position and queues synthesis for any that don't have it yet. Call it as playback advances (e.g. when a chunk starts) to keep a few chunks ready ahead. Audio is shared between listeners of the same text, and only new synthesis counts against the monthly quota.",
+        "operationId": "audio_window",
+        "parameters": [
+          {
+            "description": "Book file ID",
+            "in": "path",
+            "name": "file_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AudioWindowRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiEnvelope"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "properties": {
+                            "items": {
+                              "items": {
+                                "$ref": "#/components/schemas/AudioChunkResponse"
+                              },
+                              "type": "array"
+                            },
+                            "quotaLimit": {
+                              "format": "int64",
+                              "type": "integer"
+                            },
+                            "quotaUsed": {
+                              "description": "Characters of new narration charged this month for the voice's tier.",
+                              "format": "int64",
+                              "type": "integer"
+                            },
+                            "retryAfterMs": {
+                              "description": "Set while any chunk is pending: when to ask again.",
+                              "format": "int32",
+                              "minimum": 0,
+                              "type": [
+                                "integer",
+                                "null"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "items",
+                            "quotaUsed",
+                            "quotaLimit"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "data"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Chunk audio status"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "error": {
+                    "code": "UNAUTHORIZED",
+                    "detail": "missing or invalid bearer token"
+                  },
+                  "message": "Unauthorized",
+                  "status": 401
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "error": {
+                    "code": "NOT_FOUND",
+                    "detail": "the requested resource was not found"
+                  },
+                  "message": "Not found",
+                  "status": 404
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No such voice, or no such book file of the user's"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A standard (on-device) voice"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Storage or the voice's engine isn't configured"
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ],
+        "summary": "Get narration for the chunks ahead of the listener",
+        "tags": [
+          "tts"
         ]
       }
     },

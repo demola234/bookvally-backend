@@ -67,6 +67,9 @@ impl StorageService for FakeStorage {
     async fn download(&self, _: &str) -> Result<Vec<u8>, StorageError> {
         Err(StorageError::NotFound("fake".into()))
     }
+    async fn presign_download(&self, key: &str, _: u32) -> Result<String, StorageError> {
+        Ok(format!("https://s3.test/{key}?get"))
+    }
     async fn delete(&self, key: &str) -> Result<(), StorageError> {
         self.objects.lock().unwrap().remove(key);
         Ok(())

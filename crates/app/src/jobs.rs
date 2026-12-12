@@ -10,13 +10,21 @@ const IMPORT_WORKERS: usize = 2;
 
 /// Spawn periodic background jobs.
 pub fn spawn_jobs(container: Arc<Container>) {
-    // Imports need file storage.
+    // Imports and narration need file storage.
     if let Some(storage) = &container.storage {
         feat_catalog::jobs::spawn_import_workers(
             container.db.clone(),
             storage.clone(),
             IMPORT_WORKERS,
         );
+        if !container.synthesizers.is_empty() {
+            feat_tts::jobs::spawn_synthesis_workers(
+                container.db.clone(),
+                storage.clone(),
+                container.synthesizers.clone(),
+                container.config.tts.workers,
+            );
+        }
     }
 
     feat_gamification::jobs::spawn_league_close(container.db.clone(), Duration::from_secs(5 * 60));

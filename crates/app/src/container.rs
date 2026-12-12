@@ -5,6 +5,8 @@ use feat_auth::adapters::{JwksIdTokenVerifier, OidcClientIds};
 use feat_auth::application::ports::IdTokenVerifier;
 use feat_notifications::adapters::push_gateway::{FcmPushGateway, NoopPushGateway};
 use feat_notifications::application::ports::PushGateway;
+use feat_tts::adapters::{ElevenLabsSynthesizer, OpenAiSpeechSynthesizer};
+use feat_tts::application::synthesizer::Synthesizers;
 use messaging::KafkaProducer;
 use persistence::PgPool;
 use std::sync::Arc;
@@ -21,6 +23,7 @@ pub struct Container {
     pub jwt: JwtConfig,
     pub storage: Option<Arc<dyn StorageService>>,
     pub push: Arc<dyn PushGateway>,
+    pub synthesizers: Synthesizers,
     pub id_token_verifier: Arc<dyn IdTokenVerifier>,
     pub client_ip_source: http_kit::ClientIpSource,
 }
@@ -72,6 +75,8 @@ impl Container {
             }
         };
 
+        let synthesizers = build_synthesizers(&config.tts);
+
         let verifier = JwksIdTokenVerifier::new(OidcClientIds {
             google: config.auth.google_client_ids.clone(),
             apple: config.auth.apple_client_ids.clone(),
@@ -101,10 +106,43 @@ impl Container {
             jwt,
             storage,
             push,
+            synthesizers,
             id_token_verifier,
             client_ip_source,
         }))
     }
+}
+
+fn build_synthesizers(cfg: &crate::config::TtsConfig) -> Synthesizers {
+    let mut s = Synthesizers::default();
+    if let Some(e) = &cfg.elevenlabs {
+        s = s.with(
+            "elevenlabs",
+            Arc::new(ElevenLabsSynthesizer::new(
+                &e.base_url,
+                &e.api_key,
+                &e.model,
+                &e.output_format,
+            )),
+        );
+    }
+    if let Some(o) = &cfg.openai_speech {
+        s = s.with(
+            "openai_speech",
+            Arc::new(OpenAiSpeechSynthesizer::new(
+                &o.base_url,
+                o.api_key.as_deref(),
+                &o.model,
+            )),
+        );
+    }
+    let providers: Vec<_> = s.providers().collect();
+    if providers.is_empty() {
+        tracing::warn!("no TTS engines configured: only on-device voices will work");
+    } else {
+        tracing::info!(?providers, "TTS engines enabled");
+    }
+    s
 }
 
 impl AsRef<JwtConfig> for Container {

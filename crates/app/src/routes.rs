@@ -118,7 +118,16 @@ pub fn all_routes(container: Arc<Container>) -> axum::Router {
     let library_state =
         feat_library::wiring::LibraryState::new(container.db.clone(), container.jwt.clone());
 
-    let tts_state = feat_tts::wiring::TtsState::new(container.db.clone(), container.jwt.clone());
+    let tts_state = feat_tts::wiring::TtsState::new(
+        container.db.clone(),
+        container.jwt.clone(),
+        container.storage.clone(),
+        container.synthesizers.clone(),
+        feat_tts::application::playlist::Quotas {
+            neural: container.config.tts.neural_monthly_chars,
+            pro: container.config.tts.pro_monthly_chars,
+        },
+    );
 
     let plans_state =
         feat_plans::wiring::PlansState::new(container.db.clone(), container.jwt.clone());

@@ -132,6 +132,83 @@ pub struct PushConfig {
     pub fcm_service_account_path: String,
 }
 
+/// Server-side narration. Engines without a section are off; voices that use
+/// them answer 503.
+#[derive(Debug, Deserialize, Clone)]
+pub struct TtsConfig {
+    #[serde(default = "default_tts_workers")]
+    pub workers: usize,
+    /// Characters of new synthesis each user may trigger per month, per tier.
+    #[serde(default = "default_neural_monthly_chars")]
+    pub neural_monthly_chars: i64,
+    #[serde(default = "default_pro_monthly_chars")]
+    pub pro_monthly_chars: i64,
+    pub elevenlabs: Option<ElevenLabsConfig>,
+    pub openai_speech: Option<OpenAiSpeechConfig>,
+}
+
+impl Default for TtsConfig {
+    fn default() -> Self {
+        Self {
+            workers: default_tts_workers(),
+            neural_monthly_chars: default_neural_monthly_chars(),
+            pro_monthly_chars: default_pro_monthly_chars(),
+            elevenlabs: None,
+            openai_speech: None,
+        }
+    }
+}
+
+fn default_tts_workers() -> usize {
+    2
+}
+
+/// About 35 hours of listening (~900 characters a minute).
+fn default_neural_monthly_chars() -> i64 {
+    2_000_000
+}
+
+/// About 3 hours of listening.
+fn default_pro_monthly_chars() -> i64 {
+    150_000
+}
+
+/// Voices with `provider = 'elevenlabs'`.
+#[derive(Debug, Deserialize, Clone)]
+pub struct ElevenLabsConfig {
+    pub api_key: String,
+    #[serde(default = "default_elevenlabs_url")]
+    pub base_url: String,
+    /// Used unless the voice sets `provider_model`.
+    #[serde(default = "default_elevenlabs_model")]
+    pub model: String,
+    #[serde(default = "default_elevenlabs_format")]
+    pub output_format: String,
+}
+
+fn default_elevenlabs_url() -> String {
+    "https://api.elevenlabs.io".into()
+}
+
+fn default_elevenlabs_model() -> String {
+    "eleven_flash_v2_5".into()
+}
+
+fn default_elevenlabs_format() -> String {
+    "mp3_44100_64".into()
+}
+
+/// Voices with `provider = 'openai_speech'`: any server with the OpenAI
+/// `/v1/audio/speech` API, e.g. a self-hosted Kokoro.
+#[derive(Debug, Deserialize, Clone)]
+pub struct OpenAiSpeechConfig {
+    pub base_url: String,
+    #[serde(default)]
+    pub api_key: Option<String>,
+    /// Used unless the voice sets `provider_model`.
+    pub model: String,
+}
+
 #[derive(Debug, Deserialize, Clone)]
 pub struct AppConfig {
     /// APP_ENV ("development" when unset).
@@ -146,6 +223,8 @@ pub struct AppConfig {
     pub telemetry: TelemetryConfig,
     pub storage: Option<StorageConfig>,
     pub push: Option<PushConfig>,
+    #[serde(default)]
+    pub tts: TtsConfig,
 }
 
 impl AppConfig {

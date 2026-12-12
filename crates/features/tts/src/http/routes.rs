@@ -1,5 +1,8 @@
 use axum::extract::{Path, Query, State};
-use axum::{routing::get, Json, Router};
+use axum::{
+    routing::{get, post},
+    Json, Router,
+};
 use uuid::Uuid;
 
 use auth_kit::JwtAuthExtractor;
@@ -8,16 +11,21 @@ use kernel::AppError;
 
 use crate::application::get_playback::GetTextChunks;
 use crate::application::list_voices::ListVoices;
+use crate::application::playlist::{build_playlist, PlaylistRequest};
 use crate::application::synthesize::GetVoice;
-use crate::domain::VoiceTier;
-use crate::http::dto::{GetChunksQuery, ListVoicesQuery, TextChunkResponse, VoiceResponse};
+use crate::domain::{ChunkAudioStatus, VoiceTier};
+use crate::http::dto::{
+    AudioChunkResponse, AudioWindowRequest, AudioWindowResponse, GetChunksQuery, ListVoicesQuery,
+    TextChunkResponse, VoiceResponse,
+};
 use crate::wiring::TtsState;
 
 pub fn routes() -> Router<TtsState> {
     v1(Router::new()
         .route("/tts/voices", get(list_voices))
         .route("/tts/voices/{id}", get(get_voice))
-        .route("/tts/books/{file_id}/chunks", get(get_chunks)))
+        .route("/tts/books/{file_id}/chunks", get(get_chunks))
+        .route("/tts/books/{file_id}/audio", post(audio_window)))
 }
 
 #[utoipa::path(
@@ -144,4 +152,77 @@ async fn get_chunks(
         .collect();
 
     Ok(ApiResponse::ok(resp))
+}
+
+/// How soon to poll while chunks are being synthesized.
+const PENDING_RETRY_MS: u32 = 1500;
+
+#[utoipa::path(
+    post,
+    summary = "Get narration for the chunks ahead of the listener",
+    description = "Returns audio for the chunks from the given position and queues synthesis for \
+                   any that don't have it yet. Call it as playback advances (e.g. when a chunk \
+                   starts) to keep a few chunks ready ahead. Audio is shared between listeners of \
+                   the same text, and only new synthesis counts against the monthly quota.",
+    path = "/v1/tts/books/{file_id}/audio",
+    tag = "tts",
+    params(("file_id" = Uuid, Path, description = "Book file ID")),
+    request_body = AudioWindowRequest,
+    responses(
+        (status = 200, description = "Chunk audio status", body = inline(ApiResponse<AudioWindowResponse>)),
+        (status = 401, description = "Unauthorized", body = ErrorResponse, example = json!({ "error": { "code": "UNAUTHORIZED", "detail": "missing or invalid bearer token" }, "status": 401, "message": "Unauthorized" })),
+        (status = 404, description = "No such voice, or no such book file of the user's", body = ErrorResponse, example = json!({ "error": { "code": "NOT_FOUND", "detail": "the requested resource was not found" }, "status": 404, "message": "Not found" })),
+        (status = 422, description = "A standard (on-device) voice", body = ErrorResponse),
+        (status = 503, description = "Storage or the voice's engine isn't configured", body = ErrorResponse),
+    ),
+    security(("bearer_auth" = []))
+)]
+async fn audio_window(
+    State(state): State<TtsState>,
+    JwtAuthExtractor(user): JwtAuthExtractor,
+    Path(file_id): Path<Uuid>,
+    Json(body): Json<AudioWindowRequest>,
+) -> Result<Json<ApiResponse<AudioWindowResponse>>, HttpError> {
+    let storage = state.storage.as_deref().ok_or_else(|| {
+        HttpError::from(AppError::ServiceUnavailable(
+            "file storage isn't configured".into(),
+        ))
+    })?;
+    let playlist = build_playlist(
+        &state.pool,
+        storage,
+        &state.synthesizers,
+        state.quotas,
+        PlaylistRequest {
+            user_id: *user.id().as_uuid(),
+            file_id,
+            voice_id: body.voice_id,
+            chapter: body.chapter,
+            sequence: body.sequence,
+            count: body.count,
+        },
+    )
+    .await
+    .map_err(HttpError::from)?;
+
+    let pending = playlist
+        .items
+        .iter()
+        .any(|i| i.status == ChunkAudioStatus::Pending);
+    Ok(ApiResponse::ok(AudioWindowResponse {
+        items: playlist
+            .items
+            .into_iter()
+            .map(|i| AudioChunkResponse {
+                chapter: i.chapter,
+                sequence: i.sequence,
+                char_count: i.char_count,
+                status: i.status.as_str().to_owned(),
+                url: i.url,
+            })
+            .collect(),
+        retry_after_ms: pending.then_some(PENDING_RETRY_MS),
+        quota_used: playlist.quota_used,
+        quota_limit: playlist.quota_limit,
+    }))
 }
