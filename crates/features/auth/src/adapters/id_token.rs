@@ -235,15 +235,28 @@ mod tests {
     use jsonwebtoken::{encode, EncodingKey, Header};
     use serde_json::json;
 
-    const PRIVATE_PEM: &str = include_str!("../../tests/fixtures/test_rsa.pem");
-    const MODULUS: &str = include_str!("../../tests/fixtures/test_rsa_modulus.b64");
+    use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
+    use rsa::{pkcs1::EncodeRsaPrivateKey, traits::PublicKeyParts, RsaPrivateKey};
+    use std::sync::OnceLock;
+
+    /// Throwaway RSA key generated once per test run, so no private key is
+    /// committed. Returns (PKCS#1 DER private key, base64url modulus).
+    fn test_key() -> &'static (Vec<u8>, String) {
+        static KEY: OnceLock<(Vec<u8>, String)> = OnceLock::new();
+        KEY.get_or_init(|| {
+            let key = RsaPrivateKey::new(&mut rand::thread_rng(), 2048).unwrap();
+            let der = key.to_pkcs1_der().unwrap().as_bytes().to_vec();
+            let n = URL_SAFE_NO_PAD.encode(key.n().to_bytes_be());
+            (der, n)
+        })
+    }
     const KID: &str = "test-kid";
     const CLIENT_ID: &str = "my-app.apps.googleusercontent.com";
 
     fn verifier() -> JwksIdTokenVerifier {
         let jwks: JwkSet = serde_json::from_value(json!({
             "keys": [{ "kty": "RSA", "alg": "RS256", "use": "sig", "kid": KID,
-                       "n": MODULUS.trim(), "e": "AQAB" }]
+                       "n": test_key().1, "e": "AQAB" }]
         }))
         .unwrap();
         let mut providers = HashMap::new();
@@ -276,12 +289,7 @@ mod tests {
     fn sign(claims: serde_json::Value, kid: Option<&str>) -> String {
         let mut header = Header::new(Algorithm::RS256);
         header.kid = kid.map(str::to_string);
-        encode(
-            &header,
-            &claims,
-            &EncodingKey::from_rsa_pem(PRIVATE_PEM.as_bytes()).unwrap(),
-        )
-        .unwrap()
+        encode(&header, &claims, &EncodingKey::from_rsa_der(&test_key().0)).unwrap()
     }
 
     fn good_claims() -> serde_json::Value {
