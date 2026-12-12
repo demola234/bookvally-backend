@@ -165,6 +165,24 @@ impl StorageService for CloudR2Storage {
         Ok(bytes.into_bytes().to_vec())
     }
 
+    async fn presign_download(&self, key: &str, ttl_secs: u32) -> Result<String, StorageError> {
+        use aws_sdk_s3::presigning::PresigningConfig;
+        use std::time::Duration;
+
+        let presigned = self
+            .client
+            .get_object()
+            .bucket(&self.bucket)
+            .key(key)
+            .presigned(
+                PresigningConfig::expires_in(Duration::from_secs(ttl_secs as u64))
+                    .map_err(|e| StorageError::InternalError(e.to_string()))?,
+            )
+            .await
+            .map_err(|e| StorageError::InternalError(e.to_string()))?;
+        Ok(presigned.uri().to_string())
+    }
+
     async fn delete(&self, key: &str) -> Result<(), StorageError> {
         self.client
             .delete_object()

@@ -28,6 +28,9 @@ struct VoiceRow {
     avatar_hue: Option<i16>,
     preview_url: Option<String>,
     is_active: bool,
+    provider: Option<String>,
+    provider_voice_id: Option<String>,
+    provider_model: Option<String>,
     created_at: DateTime<Utc>,
 }
 
@@ -44,6 +47,9 @@ impl TryFrom<VoiceRow> for Voice {
             avatar_hue: r.avatar_hue,
             preview_url: r.preview_url,
             is_active: r.is_active,
+            provider: r.provider,
+            provider_voice_id: r.provider_voice_id,
+            provider_model: r.provider_model,
             created_at: r.created_at,
         })
     }
@@ -62,7 +68,7 @@ impl TtsRepository for PgTtsRepository {
     async fn find_voice(&self, id: Uuid) -> anyhow::Result<Option<Voice>> {
         let row = sqlx::query_as::<_, VoiceRow>(
             "SELECT id, name, locale, tier::text, descriptor, avatar_hue, preview_url,
-                    is_active, created_at
+                    is_active, provider, provider_voice_id, provider_model, created_at
              FROM voices WHERE id = $1",
         )
         .bind(id)
@@ -79,7 +85,7 @@ impl TtsRepository for PgTtsRepository {
     ) -> anyhow::Result<Vec<Voice>> {
         let rows = sqlx::query_as::<_, VoiceRow>(
             "SELECT id, name, locale, tier::text, descriptor, avatar_hue, preview_url,
-                    is_active, created_at
+                    is_active, provider, provider_voice_id, provider_model, created_at
              FROM voices
              WHERE is_active = true
                AND ($1::text IS NULL OR locale = $1)
