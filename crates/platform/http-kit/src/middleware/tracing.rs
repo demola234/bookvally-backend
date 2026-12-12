@@ -31,6 +31,10 @@ pub fn trace_layer() -> TraceLayer<
             )
         })
         .on_request(DefaultOnRequest::new().level(Level::INFO))
-        .on_response(DefaultOnResponse::new().level(Level::INFO).latency_unit(tower_http::LatencyUnit::Millis))
+        .on_response(
+            DefaultOnResponse::new()
+                .level(Level::INFO)
+                .latency_unit(tower_http::LatencyUnit::Millis),
+        )
         .on_failure(DefaultOnFailure::new().level(Level::ERROR))
 }

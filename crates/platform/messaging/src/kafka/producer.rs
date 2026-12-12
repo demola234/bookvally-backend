@@ -19,6 +19,16 @@ impl KafkaProducer {
         Ok(Self { inner: producer })
     }
 
+    /// Publishes an already-encoded message (used by the outbox relay).
+    pub async fn publish_raw(&self, topic: &str, key: &str, payload: &[u8]) -> anyhow::Result<()> {
+        let record = FutureRecord::to(topic).key(key).payload(payload);
+        self.inner
+            .send(record, Duration::ZERO)
+            .await
+            .map_err(|(e, _)| anyhow::anyhow!("kafka send failed: {e}"))?;
+        Ok(())
+    }
+
     pub async fn publish<T: Serialize + DeserializeOwned>(
         &self,
         topic: &str,

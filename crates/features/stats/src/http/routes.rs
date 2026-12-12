@@ -5,12 +5,10 @@ use axum::{
     Json, Router,
 };
 use cache::cache::{get_json, set_json};
-use http_kit::{v1, HttpError, ApiResponse, ErrorResponse};
+use http_kit::{v1, ApiResponse, ErrorResponse, HttpError};
 
 use crate::application::{
-    get_dashboard::GetDashboard,
-    ports::StatsRepository,
-    project_analytics::ProjectAnalytics,
+    get_dashboard::GetDashboard, ports::StatsRepository, project_analytics::ProjectAnalytics,
 };
 use crate::domain::Dashboard;
 use crate::http::dto::*;
@@ -45,7 +43,9 @@ pub async fn dashboard(
     if let Ok(Some(cached)) = get_json::<Dashboard>(&mut redis, &key).await {
         return Ok(ApiResponse::ok(DashboardResponse::from(cached)));
     }
-    let uc = GetDashboard { repository: state.repo.clone() };
+    let uc = GetDashboard {
+        repository: state.repo.clone(),
+    };
     let dash = uc.execute(user_id).await.map_err(HttpError::from)?;
     let _ = set_json(&mut redis, &key, &dash, 600).await;
     Ok(ApiResponse::ok(DashboardResponse::from(dash)))
@@ -75,7 +75,9 @@ pub async fn weekly_history(
         .await
         .map_err(kernel::AppError::internal)
         .map_err(HttpError::from)?;
-    Ok(ApiResponse::ok(rows.into_iter().map(WeekSummaryResponse::from).collect()))
+    Ok(ApiResponse::ok(
+        rows.into_iter().map(WeekSummaryResponse::from).collect(),
+    ))
 }
 
 #[utoipa::path(
@@ -102,7 +104,9 @@ pub async fn monthly_history(
         .await
         .map_err(kernel::AppError::internal)
         .map_err(HttpError::from)?;
-    Ok(ApiResponse::ok(rows.into_iter().map(MonthSummaryResponse::from).collect()))
+    Ok(ApiResponse::ok(
+        rows.into_iter().map(MonthSummaryResponse::from).collect(),
+    ))
 }
 
 #[utoipa::path(
@@ -113,8 +117,8 @@ pub async fn monthly_history(
     security(("bearer_auth" = [])),
     params(BookPaceQuery),
     responses(
-        (status = 200, description = "Reading pace projection for a book", body = inline(ApiResponse<BookPaceResponse>)),
-        (status = 404, description = "No projection data for this book yet", body = ErrorResponse, example = json!({ "error": { "code": "NOT_FOUND", "detail": "the requested resource was not found" }, "status": 404, "message": "Not found" })),
+        (status = 200, description = "Pace over the last 14 days (or since the first session) and projected finish date. Averages are null with no recent reading; the date is null when finished, the page count is unknown, or there is no pace", body = inline(ApiResponse<BookPaceResponse>)),
+        (status = 404, description = "Not a book on your shelf", body = ErrorResponse, example = json!({ "error": { "code": "NOT_FOUND", "detail": "the requested resource was not found" }, "status": 404, "message": "Not found" })),
     )
 )]
 pub async fn book_pace(
@@ -123,11 +127,13 @@ pub async fn book_pace(
     Query(q): Query<BookPaceQuery>,
 ) -> Result<Json<ApiResponse<BookPaceResponse>>, HttpError> {
     let user_id = *user.id().as_uuid();
-    let uc = ProjectAnalytics { repository: state.repo.clone() };
+    let uc = ProjectAnalytics {
+        repository: state.repo.clone(),
+    };
     let projection = uc
         .book_pace(user_id, q.library_item_id)
         .await
         .map_err(HttpError::from)?
-        .ok_or_else(|| HttpError::from(kernel::AppError::not_found("book pace projection")))?;
+        .ok_or_else(|| HttpError::from(kernel::AppError::not_found("library item")))?;
     Ok(ApiResponse::ok(BookPaceResponse::from(projection)))
 }

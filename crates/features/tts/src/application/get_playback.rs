@@ -13,11 +13,14 @@ impl<R: TtsRepository> GetTextChunks<R> {
     pub async fn execute(
         &self,
         book_file_id: Uuid,
+        user_id: Uuid,
         chapter: Option<i32>,
     ) -> Result<Vec<TextChunk>, AppError> {
+        // Someone else's file is reported as not found, so file ids can't be probed.
         self.repository
-            .get_text_chunks(book_file_id, chapter)
+            .get_text_chunks(book_file_id, user_id, chapter)
             .await
-            .map_err(AppError::internal)
+            .map_err(AppError::internal)?
+            .ok_or_else(|| AppError::not_found("book file"))
     }
 }

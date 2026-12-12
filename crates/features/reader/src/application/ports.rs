@@ -31,7 +31,19 @@ pub trait ReaderRepository: Send + Sync + Clone {
 
     async fn update_last_read(&self, item_id: Uuid, user_id: Uuid) -> anyhow::Result<()>;
 
-    async fn log_session(&self, session: &ReaderSession) -> anyhow::Result<Uuid>;
+    /// Inserts a session, or returns the existing one with the same
+    /// `client_session_id` for this user: `(id, created)`.
+    async fn log_session(
+        &self,
+        session: &ReaderSession,
+        client_session_id: Option<Uuid>,
+    ) -> anyhow::Result<(Uuid, bool)>;
+
+    async fn find_session_by_client_id(
+        &self,
+        user_id: Uuid,
+        client_session_id: Uuid,
+    ) -> anyhow::Result<Option<Uuid>>;
 
     async fn create_highlight(&self, h: &Highlight) -> anyhow::Result<Uuid>;
     async fn list_highlights(&self, library_item_id: Uuid) -> anyhow::Result<Vec<Highlight>>;

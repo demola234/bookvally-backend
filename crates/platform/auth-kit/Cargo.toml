@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
+http-kit     = { workspace = true }
 kernel       = { workspace = true }
 axum         = { workspace = true }
 jsonwebtoken = { workspace = true }
@@ -11,3 +12,7 @@ chrono       = { workspace = true }
 serde        = { workspace = true }
 serde_json   = { workspace = true }
 anyhow       = { workspace = true }
+cache        = { workspace = true }
+sha2         = { workspace = true }
+hex          = { workspace = true }
+tracing      = { workspace = true }

@@ -17,4 +17,5 @@
 *.dll
 /config/production.toml
 *.DS_Store
-Cargo.lock
+# Cargo.lock is committed: this is an application (reproducible builds;
+# the Dockerfile and CI's --locked depend on it).

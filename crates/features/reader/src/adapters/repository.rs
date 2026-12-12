@@ -2,19 +2,24 @@ use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
-use persistence::PgPool;
+use persistence::{Db, PgPool};
 
 use crate::application::ports::{LibraryItemView, ReaderRepository};
 use crate::domain::{Bookmark, Highlight, ReaderSession};
 
 #[derive(Clone)]
 pub struct PgReaderRepository {
-    pool: PgPool,
+    db: Db,
 }
 
 impl PgReaderRepository {
     pub fn new(pool: PgPool) -> Self {
-        Self { pool }
+        Self { db: pool.into() }
+    }
+
+    /// Repository bound to a handle, e.g. a transaction.
+    pub fn with_db(db: Db) -> Self {
+        Self { db }
     }
 }
 
@@ -106,7 +111,7 @@ impl ReaderRepository for PgReaderRepository {
         )
         .bind(item_id)
         .bind(user_id)
-        .fetch_optional(&self.pool)
+        .fetch_optional(&mut *self.db.conn().await?)
         .await?;
 
         Ok(row.map(LibraryItemView::from))
@@ -130,7 +135,7 @@ impl ReaderRepository for PgReaderRepository {
         .bind(pct)
         .bind(item_id)
         .bind(user_id)
-        .execute(&self.pool)
+        .execute(&mut *self.db.conn().await?)
         .await?;
 
         Ok(())
@@ -140,32 +145,63 @@ impl ReaderRepository for PgReaderRepository {
         sqlx::query("UPDATE library_items SET last_read_at = NOW() WHERE id = $1 AND user_id = $2")
             .bind(item_id)
             .bind(user_id)
-            .execute(&self.pool)
+            .execute(&mut *self.db.conn().await?)
             .await?;
 
         Ok(())
     }
 
-    async fn log_session(&self, session: &ReaderSession) -> anyhow::Result<Uuid> {
-        let id = sqlx::query_scalar::<_, Uuid>(
-            "INSERT INTO reading_sessions
-             (id, user_id, library_item_id, mode, voice_id, started_at, ended_at, pages_read, minutes)
-             VALUES ($1, $2, $3, $4::session_mode, $5, $6, $7, $8, $9)
+    async fn log_session(
+        &self,
+        session: &ReaderSession,
+        client_session_id: Option<Uuid>,
+    ) -> anyhow::Result<(Uuid, bool)> {
+        let inserted: Option<Uuid> = sqlx::query_scalar(
+            "INSERT INTO reading_sessions (
+                id, user_id, library_item_id, mode, voice_id,
+                started_at, ended_at, pages_read, minutes, client_session_id
+             ) VALUES ($1, $2, $3, $4::session_mode, $5, $6, $7, $8, $9, $10)
+             ON CONFLICT (user_id, client_session_id) WHERE client_session_id IS NOT NULL
+             DO NOTHING
              RETURNING id",
         )
         .bind(session.id)
         .bind(session.user_id)
         .bind(session.library_item_id)
-        .bind(session.mode.as_str())
+        .bind(session.mode.db_value())
         .bind(session.voice_id)
         .bind(session.started_at)
         .bind(session.ended_at)
         .bind(session.pages_read)
         .bind(session.minutes)
-        .fetch_one(&self.pool)
+        .bind(client_session_id)
+        .fetch_optional(&mut *self.db.conn().await?)
         .await?;
+        if let Some(id) = inserted {
+            return Ok((id, true));
+        }
+        // Lost the race to a concurrent retry: a new statement sees its row.
+        let client_id =
+            client_session_id.ok_or_else(|| anyhow::anyhow!("session insert returned no row"))?;
+        let existing = self
+            .find_session_by_client_id(session.user_id, client_id)
+            .await?
+            .ok_or_else(|| anyhow::anyhow!("conflicting session not found"))?;
+        Ok((existing, false))
+    }
 
-        Ok(id)
+    async fn find_session_by_client_id(
+        &self,
+        user_id: Uuid,
+        client_session_id: Uuid,
+    ) -> anyhow::Result<Option<Uuid>> {
+        Ok(sqlx::query_scalar(
+            "SELECT id FROM reading_sessions WHERE user_id = $1 AND client_session_id = $2",
+        )
+        .bind(user_id)
+        .bind(client_session_id)
+        .fetch_optional(&mut *self.db.conn().await?)
+        .await?)
     }
 
     async fn create_highlight(&self, h: &Highlight) -> anyhow::Result<Uuid> {
@@ -183,7 +219,7 @@ impl ReaderRepository for PgReaderRepository {
         .bind(&h.locator_end)
         .bind(&h.selected_text)
         .bind(&h.note)
-        .fetch_one(&self.pool)
+        .fetch_one(&mut *self.db.conn().await?)
         .await?;
 
         Ok(id)
@@ -197,7 +233,7 @@ impl ReaderRepository for PgReaderRepository {
              ORDER BY created_at ASC",
         )
         .bind(library_item_id)
-        .fetch_all(&self.pool)
+        .fetch_all(&mut *self.db.conn().await?)
         .await?;
 
         Ok(rows.into_iter().map(Highlight::from).collect())
@@ -207,7 +243,7 @@ impl ReaderRepository for PgReaderRepository {
         sqlx::query("DELETE FROM highlights WHERE id = $1 AND user_id = $2")
             .bind(highlight_id)
             .bind(user_id)
-            .execute(&self.pool)
+            .execute(&mut *self.db.conn().await?)
             .await?;
 
         Ok(())
@@ -224,7 +260,7 @@ impl ReaderRepository for PgReaderRepository {
         .bind(&b.locator)
         .bind(b.page)
         .bind(&b.label)
-        .fetch_one(&self.pool)
+        .fetch_one(&mut *self.db.conn().await?)
         .await?;
 
         Ok(id)

@@ -33,6 +33,10 @@ pub struct UpdateItemRequest {
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct LogSessionRequest {
+    /// A UUID the app generates once per session and resends on every
+    /// retry. A repeat returns the original session (200) instead of
+    /// recording it twice. Optional, but needed for safe retries.
+    pub client_session_id: Option<Uuid>,
     pub mode: String,
     pub voice_id: Option<Uuid>,
     pub started_at: DateTime<Utc>,

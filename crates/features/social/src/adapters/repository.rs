@@ -1,24 +1,30 @@
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
-use persistence::PgPool;
+use persistence::{Db, PgPool};
 use serde_json::Value;
 use uuid::Uuid;
 
 use crate::application::ports::SocialRepository;
-use crate::domain::{FriendProfile, Friendship, FriendshipStatus, Invite, InviteChannel, Notification};
+use crate::domain::{
+    FriendProfile, Friendship, FriendshipStatus, Invite, InviteChannel, Notification, Relationship,
+    UserCard,
+};
 
 #[derive(Clone)]
 pub struct PgSocialRepository {
-    db: PgPool,
+    db: Db,
 }
 
 impl PgSocialRepository {
     pub fn new(db: PgPool) -> Self {
+        Self { db: db.into() }
+    }
+
+    /// Repository bound to a handle, e.g. a transaction.
+    pub fn with_db(db: Db) -> Self {
         Self { db }
     }
 }
-
-// ── Row structs ───────────────────────────────────────────────────────────────
 
 #[derive(sqlx::FromRow)]
 struct FriendshipRow {
@@ -38,8 +44,7 @@ impl TryFrom<FriendshipRow> for Friendship {
             id: r.id,
             requester_id: r.requester_id,
             addressee_id: r.addressee_id,
-            status: FriendshipStatus::try_from(r.status)
-                .map_err(|e| anyhow::anyhow!(e))?,
+            status: FriendshipStatus::try_from(r.status).map_err(|e| anyhow::anyhow!(e))?,
             context: r.context,
             created_at: r.created_at,
             responded_at: r.responded_at,
@@ -65,8 +70,7 @@ impl TryFrom<FriendProfileRow> for FriendProfile {
             display_name: r.display_name,
             avatar_url: r.avatar_url,
             friendship_id: r.friendship_id,
-            status: FriendshipStatus::try_from(r.status)
-                .map_err(|e| anyhow::anyhow!(e))?,
+            status: FriendshipStatus::try_from(r.status).map_err(|e| anyhow::anyhow!(e))?,
             created_at: r.created_at,
         })
     }
@@ -129,8 +133,6 @@ impl From<NotificationRow> for Notification {
     }
 }
 
-// ── impl ──────────────────────────────────────────────────────────────────────
-
 #[async_trait]
 impl SocialRepository for PgSocialRepository {
     async fn send_friend_request(
@@ -152,7 +154,7 @@ impl SocialRepository for PgSocialRepository {
             addressee_id,
             context,
         )
-        .fetch_one(&self.db)
+        .fetch_one(&mut *self.db.conn().await?)
         .await?;
         Friendship::try_from(row)
     }
@@ -176,7 +178,79 @@ impl SocialRepository for PgSocialRepository {
             user_a,
             user_b,
         )
-        .fetch_optional(&self.db)
+        .fetch_optional(&mut *self.db.conn().await?)
+        .await?;
+        row.map(Friendship::try_from).transpose()
+    }
+
+    async fn find_user_card(&self, viewer: Uuid, handle: &str) -> anyhow::Result<Option<UserCard>> {
+        #[derive(sqlx::FromRow)]
+        struct Row {
+            id: Uuid,
+            handle: String,
+            display_name: Option<String>,
+            avatar_url: Option<String>,
+            friendship_id: Option<Uuid>,
+            friendship_status: Option<String>,
+            requester_id: Option<Uuid>,
+        }
+        let row: Option<Row> = sqlx::query_as(
+            r#"
+            SELECT u.id, u.handle, u.display_name, u.avatar_url,
+                   f.id AS friendship_id, f.status::text AS friendship_status, f.requester_id
+            FROM users u
+            LEFT JOIN LATERAL (
+                SELECT id, status, requester_id FROM friendships
+                WHERE (requester_id = $1 AND addressee_id = u.id)
+                   OR (requester_id = u.id AND addressee_id = $1)
+                ORDER BY (status = 'accepted') DESC, created_at DESC
+                LIMIT 1
+            ) f ON true
+            WHERE lower(u.handle) = lower($2)
+              AND u.status = 'active'
+              AND NOT EXISTS (
+                  SELECT 1 FROM friendships b
+                  WHERE b.status = 'blocked'
+                    AND ((b.requester_id = $1 AND b.addressee_id = u.id)
+                      OR (b.requester_id = u.id AND b.addressee_id = $1))
+              )
+            "#,
+        )
+        .bind(viewer)
+        .bind(handle)
+        .fetch_optional(&mut *self.db.conn().await?)
+        .await?;
+
+        Ok(row.map(|r| {
+            let (relationship, friendship_id) =
+                match (r.friendship_status.as_deref(), r.requester_id) {
+                    _ if r.id == viewer => (Relationship::SelfUser, None),
+                    (Some("accepted"), _) => (Relationship::Friends, r.friendship_id),
+                    (Some("pending"), Some(req)) if req == viewer => {
+                        (Relationship::Outgoing, r.friendship_id)
+                    }
+                    (Some("pending"), Some(_)) => (Relationship::Incoming, r.friendship_id),
+                    _ => (Relationship::None, None),
+                };
+            UserCard {
+                user_id: r.id,
+                handle: r.handle,
+                display_name: r.display_name,
+                avatar_url: r.avatar_url,
+                relationship,
+                friendship_id,
+            }
+        }))
+    }
+
+    async fn get_friendship(&self, friendship_id: Uuid) -> anyhow::Result<Option<Friendship>> {
+        let row: Option<FriendshipRow> = sqlx::query_as(
+            "SELECT id, requester_id, addressee_id, status::text AS status, context,
+                    created_at, responded_at
+             FROM friendships WHERE id = $1",
+        )
+        .bind(friendship_id)
+        .fetch_optional(&mut *self.db.conn().await?)
         .await?;
         row.map(Friendship::try_from).transpose()
     }
@@ -184,24 +258,22 @@ impl SocialRepository for PgSocialRepository {
     async fn respond_to_friend_request(
         &self,
         friendship_id: Uuid,
+        addressee_id: Uuid,
         status: FriendshipStatus,
-    ) -> anyhow::Result<Friendship> {
-        let row = sqlx::query_as!(
-            FriendshipRow,
-            r#"
-            UPDATE friendships
-            SET status = $2::text::friendship_status, responded_at = now()
-            WHERE id = $1
-            RETURNING id, requester_id, addressee_id,
-                      status::text AS "status!", context,
-                      created_at, responded_at
-            "#,
-            friendship_id,
-            status.as_str(),
+    ) -> anyhow::Result<Option<Friendship>> {
+        let row: Option<FriendshipRow> = sqlx::query_as(
+            "UPDATE friendships
+             SET status = $3::friendship_status, responded_at = now()
+             WHERE id = $1 AND addressee_id = $2 AND status = 'pending'
+             RETURNING id, requester_id, addressee_id, status::text AS status, context,
+                       created_at, responded_at",
         )
-        .fetch_one(&self.db)
+        .bind(friendship_id)
+        .bind(addressee_id)
+        .bind(status.as_str())
+        .fetch_optional(&mut *self.db.conn().await?)
         .await?;
-        Friendship::try_from(row)
+        row.map(Friendship::try_from).transpose()
     }
 
     async fn list_friends(&self, user_id: Uuid) -> anyhow::Result<Vec<FriendProfile>> {
@@ -226,9 +298,11 @@ impl SocialRepository for PgSocialRepository {
             "#,
             user_id,
         )
-        .fetch_all(&self.db)
+        .fetch_all(&mut *self.db.conn().await?)
         .await?;
-        rows.into_iter().map(FriendProfile::try_from).collect::<Result<Vec<_>, _>>()
+        rows.into_iter()
+            .map(FriendProfile::try_from)
+            .collect::<Result<Vec<_>, _>>()
     }
 
     async fn list_pending_requests(&self, user_id: Uuid) -> anyhow::Result<Vec<FriendProfile>> {
@@ -249,19 +323,24 @@ impl SocialRepository for PgSocialRepository {
             "#,
             user_id,
         )
-        .fetch_all(&self.db)
+        .fetch_all(&mut *self.db.conn().await?)
         .await?;
-        rows.into_iter().map(FriendProfile::try_from).collect::<Result<Vec<_>, _>>()
+        rows.into_iter()
+            .map(FriendProfile::try_from)
+            .collect::<Result<Vec<_>, _>>()
     }
 
-    async fn remove_friend(&self, friendship_id: Uuid) -> anyhow::Result<()> {
-        sqlx::query!(
-            "DELETE FROM friendships WHERE id = $1",
-            friendship_id,
+    async fn remove_friend(&self, friendship_id: Uuid, user_id: Uuid) -> anyhow::Result<bool> {
+        let deleted = sqlx::query(
+            "DELETE FROM friendships
+             WHERE id = $1 AND (requester_id = $2 OR addressee_id = $2)",
         )
-        .execute(&self.db)
-        .await?;
-        Ok(())
+        .bind(friendship_id)
+        .bind(user_id)
+        .execute(&mut *self.db.conn().await?)
+        .await?
+        .rows_affected();
+        Ok(deleted > 0)
     }
 
     async fn create_invite(
@@ -284,7 +363,7 @@ impl SocialRepository for PgSocialRepository {
             channel.as_str(),
             invited_email,
         )
-        .fetch_one(&self.db)
+        .fetch_one(&mut *self.db.conn().await?)
         .await?;
         Invite::try_from(row)
     }
@@ -299,27 +378,95 @@ impl SocialRepository for PgSocialRepository {
             "#,
             code,
         )
-        .fetch_optional(&self.db)
+        .fetch_optional(&mut *self.db.conn().await?)
         .await?;
         row.map(Invite::try_from).transpose()
     }
 
-    async fn accept_invite(&self, code: &str, accepted_by: Uuid) -> anyhow::Result<Invite> {
-        let row = sqlx::query_as!(
-            InviteRow,
-            r#"
-            UPDATE invites
-            SET accepted_by = $2, status = 'accepted', accepted_at = now()
-            WHERE code = $1 AND status = 'pending'
-            RETURNING id, inviter_id, code, channel::text AS "channel!",
-                      invited_email, accepted_by, status, created_at, accepted_at
-            "#,
-            code,
-            accepted_by,
+    async fn accept_invite(&self, code: &str, accepted_by: Uuid) -> anyhow::Result<Option<Invite>> {
+        let row: Option<InviteRow> = sqlx::query_as(
+            "UPDATE invites
+             SET accepted_by = $2, status = 'accepted', accepted_at = now()
+             WHERE code = $1 AND status = 'pending'
+             RETURNING id, inviter_id, code, channel::text AS channel,
+                       invited_email, accepted_by, status, created_at, accepted_at",
         )
-        .fetch_one(&self.db)
+        .bind(code)
+        .bind(accepted_by)
+        .fetch_optional(&mut *self.db.conn().await?)
         .await?;
-        Invite::try_from(row)
+        row.map(Invite::try_from).transpose()
+    }
+
+    async fn reopen_friend_request(
+        &self,
+        friendship_id: Uuid,
+        requester_id: Uuid,
+        addressee_id: Uuid,
+        context: Option<String>,
+    ) -> anyhow::Result<Friendship> {
+        let row: FriendshipRow = sqlx::query_as(
+            "UPDATE friendships SET
+                requester_id = $2, addressee_id = $3, context = $4,
+                status = 'pending', responded_at = NULL, created_at = now()
+             WHERE id = $1
+             RETURNING id, requester_id, addressee_id, status::text AS status, context,
+                       created_at, responded_at",
+        )
+        .bind(friendship_id)
+        .bind(requester_id)
+        .bind(addressee_id)
+        .bind(context)
+        .fetch_one(&mut *self.db.conn().await?)
+        .await?;
+        Friendship::try_from(row)
+    }
+
+    async fn is_active_user(&self, user_id: Uuid) -> anyhow::Result<bool> {
+        Ok(sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM users WHERE id = $1 AND status = 'active')",
+        )
+        .bind(user_id)
+        .fetch_one(&mut *self.db.conn().await?)
+        .await?)
+    }
+
+    async fn create_accepted_friendship(
+        &self,
+        requester_id: Uuid,
+        addressee_id: Uuid,
+        context: Option<String>,
+    ) -> anyhow::Result<Friendship> {
+        let row: FriendshipRow = sqlx::query_as(
+            "INSERT INTO friendships (requester_id, addressee_id, context, status, responded_at)
+             VALUES ($1, $2, $3, 'accepted', now())
+             RETURNING id, requester_id, addressee_id, status::text AS status, context,
+                       created_at, responded_at",
+        )
+        .bind(requester_id)
+        .bind(addressee_id)
+        .bind(context)
+        .fetch_one(&mut *self.db.conn().await?)
+        .await?;
+        Friendship::try_from(row)
+    }
+
+    async fn set_friendship_status(
+        &self,
+        friendship_id: Uuid,
+        status: FriendshipStatus,
+    ) -> anyhow::Result<Friendship> {
+        let row: FriendshipRow = sqlx::query_as(
+            "UPDATE friendships SET status = $2::friendship_status, responded_at = now()
+             WHERE id = $1
+             RETURNING id, requester_id, addressee_id, status::text AS status, context,
+                       created_at, responded_at",
+        )
+        .bind(friendship_id)
+        .bind(status.as_str())
+        .fetch_one(&mut *self.db.conn().await?)
+        .await?;
+        Friendship::try_from(row)
     }
 
     async fn list_invites(&self, inviter_id: Uuid) -> anyhow::Result<Vec<Invite>> {
@@ -333,9 +480,11 @@ impl SocialRepository for PgSocialRepository {
             "#,
             inviter_id,
         )
-        .fetch_all(&self.db)
+        .fetch_all(&mut *self.db.conn().await?)
         .await?;
-        rows.into_iter().map(Invite::try_from).collect::<Result<Vec<_>, _>>()
+        rows.into_iter()
+            .map(Invite::try_from)
+            .collect::<Result<Vec<_>, _>>()
     }
 
     async fn list_notifications(
@@ -355,7 +504,7 @@ impl SocialRepository for PgSocialRepository {
             user_id,
             unread_only,
         )
-        .fetch_all(&self.db)
+        .fetch_all(&mut *self.db.conn().await?)
         .await?;
         Ok(rows.into_iter().map(Notification::from).collect())
     }
@@ -370,7 +519,7 @@ impl SocialRepository for PgSocialRepository {
             notification_id,
             user_id,
         )
-        .execute(&self.db)
+        .execute(&mut *self.db.conn().await?)
         .await?;
         Ok(())
     }
@@ -380,7 +529,7 @@ impl SocialRepository for PgSocialRepository {
             "UPDATE notifications SET read_at = now() WHERE user_id = $1 AND read_at IS NULL",
             user_id,
         )
-        .execute(&self.db)
+        .execute(&mut *self.db.conn().await?)
         .await?;
         Ok(())
     }
@@ -406,7 +555,7 @@ impl SocialRepository for PgSocialRepository {
             book_id,
             payload,
         )
-        .fetch_one(&self.db)
+        .fetch_one(&mut *self.db.conn().await?)
         .await?;
         Ok(Notification::from(row))
     }

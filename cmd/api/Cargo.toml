@@ -11,6 +11,7 @@ path = "src/main.rs"
 app         = { path = "../../crates/app" }
 tokio       = { workspace = true }
 tracing     = { workspace = true }
+persistence = { workspace = true }
 dotenvy     = { workspace = true }
 anyhow      = { workspace = true }
 axum        = { workspace = true }

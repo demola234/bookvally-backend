@@ -1,0 +1,52 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO streaks (user_id)\n            VALUES ($1)\n            ON CONFLICT (user_id) DO UPDATE SET updated_at = streaks.updated_at\n            RETURNING user_id, current_length, longest_length,\n                      started_on, last_extended_on, freezes_equipped\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "user_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "current_length",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 2,
+        "name": "longest_length",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 3,
+        "name": "started_on",
+        "type_info": "Date"
+      },
+      {
+        "ordinal": 4,
+        "name": "last_extended_on",
+        "type_info": "Date"
+      },
+      {
+        "ordinal": 5,
+        "name": "freezes_equipped",
+        "type_info": "Int2"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "2fb4e494645ffd6030020e04c9d69ae75b428d99ed689f44c4fd7ad56b49b3e0"
+}

@@ -10,7 +10,6 @@ persistence = { workspace = true }
 auth-kit    = { workspace = true }
 http-kit    = { workspace = true }
 messaging   = { workspace = true }
-telemetry   = { workspace = true }
 axum        = { workspace = true }
 serde       = { workspace = true }
 serde_json  = { workspace = true }
@@ -23,6 +22,8 @@ sqlx        = { workspace = true }
 tokio       = { workspace = true }
 
 rust_decimal        = { workspace = true }
-rust_decimal_macros = { workspace = true }
 anyhow  = { workspace = true }
 utoipa  = { workspace = true }
+
+[dev-dependencies]
+rust_decimal_macros = { workspace = true }

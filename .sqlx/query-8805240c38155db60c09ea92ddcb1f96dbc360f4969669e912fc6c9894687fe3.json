@@ -1,0 +1,64 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT\n                lm.id           AS membership_id,\n                lm.cohort_id    AS cohort_id,\n                l.name          AS league_name,\n                l.level         AS league_level,\n                lm.xp           AS xp,\n                -- Final rank once the week is closed, live rank until then.\n                COALESCE(lm.rank, (\n                    SELECT count(*) + 1 FROM league_memberships o\n                    WHERE o.cohort_id = lm.cohort_id\n                      AND (o.xp > lm.xp OR (o.xp = lm.xp AND o.joined_at < lm.joined_at))\n                ))::smallint    AS rank,\n                lm.result::text AS result,\n                lm.joined_at    AS joined_at\n            FROM user_game_state ugs\n            JOIN league_memberships lm ON lm.id = ugs.current_league_membership_id\n            JOIN league_cohorts lc     ON lc.id = lm.cohort_id\n            JOIN leagues l             ON l.id  = lc.league_id\n            WHERE ugs.user_id = $1\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "membership_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "cohort_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "league_name",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 3,
+        "name": "league_level",
+        "type_info": "Int2"
+      },
+      {
+        "ordinal": 4,
+        "name": "xp",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 5,
+        "name": "rank",
+        "type_info": "Int2"
+      },
+      {
+        "ordinal": 6,
+        "name": "result",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 7,
+        "name": "joined_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      null,
+      null,
+      false
+    ]
+  },
+  "hash": "8805240c38155db60c09ea92ddcb1f96dbc360f4969669e912fc6c9894687fe3"
+}

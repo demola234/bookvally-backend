@@ -5,7 +5,7 @@ use axum::{
     routing::{get, post},
     Json, Router,
 };
-use http_kit::{v1, HttpError, ApiResponse, ErrorResponse};
+use http_kit::{v1, ApiResponse, ErrorResponse, HttpError};
 use kernel::AppError;
 use uuid::Uuid;
 
@@ -32,8 +32,6 @@ pub fn routes() -> Router<PlansState> {
         .route("/plans/groups/join", post(join_group)))
 }
 
-// ── Catalog ───────────────────────────────────────────────────────────────────
-
 #[utoipa::path(
     get,
     summary = "List reading plans",
@@ -55,7 +53,9 @@ pub async fn list_plans(
         .map_err(AppError::internal)
         .map_err(HttpError::from)?;
 
-    Ok(ApiResponse::ok(plans.into_iter().map(PlanResponse::from).collect()))
+    Ok(ApiResponse::ok(
+        plans.into_iter().map(PlanResponse::from).collect(),
+    ))
 }
 
 #[utoipa::path(
@@ -75,7 +75,7 @@ pub async fn create_plan(
     State(state): State<PlansState>,
     JwtAuthExtractor(user): JwtAuthExtractor,
     Json(body): Json<CreatePlanRequest>,
-) -> Result<(StatusCode, Json<PlanDetailResponse>), HttpError> {
+) -> Result<(StatusCode, Json<ApiResponse<PlanDetailResponse>>), HttpError> {
     let input = CreatePlanInput {
         title: body.title,
         description: body.description,
@@ -111,7 +111,10 @@ pub async fn create_plan(
     .await
     .map_err(HttpError::from)?;
 
-    Ok((StatusCode::CREATED, Json(PlanDetailResponse::from(detail))))
+    Ok(ApiResponse::with_status(
+        StatusCode::CREATED,
+        PlanDetailResponse::from(detail),
+    ))
 }
 
 #[utoipa::path(
@@ -139,8 +142,6 @@ pub async fn get_plan(
 
     Ok(ApiResponse::ok(PlanDetailResponse::from(detail)))
 }
-
-// ── Subscriptions ─────────────────────────────────────────────────────────────
 
 #[utoipa::path(
     post,
@@ -185,7 +186,7 @@ pub async fn subscribe(
         .map_err(AppError::internal)
         .map_err(HttpError::from)?;
 
-    Ok((StatusCode::CREATED, ApiResponse::ok(SubscriptionResponse::from(sub))))
+    Ok(ApiResponse::created(SubscriptionResponse::from(sub)))
 }
 
 #[utoipa::path(
@@ -215,8 +216,6 @@ pub async fn list_subscriptions(
     ))
 }
 
-// ── Progress ──────────────────────────────────────────────────────────────────
-
 #[utoipa::path(
     post,
     summary = "Mark plan day as complete",
@@ -237,7 +236,7 @@ pub async fn mark_day_complete(
     JwtAuthExtractor(user): JwtAuthExtractor,
     Path(sub_id): Path<Uuid>,
     Json(body): Json<MarkDayRequest>,
-) -> Result<(StatusCode, Json<ProgressResponse>), HttpError> {
+) -> Result<(StatusCode, Json<ApiResponse<ProgressResponse>>), HttpError> {
     let progress = UpdateProgress {
         repository: state.repo,
     }
@@ -245,7 +244,10 @@ pub async fn mark_day_complete(
     .await
     .map_err(HttpError::from)?;
 
-    Ok((StatusCode::CREATED, Json(ProgressResponse::from(progress))))
+    Ok(ApiResponse::with_status(
+        StatusCode::CREATED,
+        ProgressResponse::from(progress),
+    ))
 }
 
 #[utoipa::path(
@@ -277,8 +279,6 @@ pub async fn get_progress(
     ))
 }
 
-// ── Groups ────────────────────────────────────────────────────────────────────
-
 #[utoipa::path(
     post,
     summary = "Create reading group",
@@ -298,8 +298,7 @@ pub async fn create_group(
     JwtAuthExtractor(user): JwtAuthExtractor,
     Path(plan_id): Path<Uuid>,
     Json(body): Json<CreateGroupRequest>,
-) -> Result<(StatusCode, Json<GroupResponse>), HttpError> {
-    // Verify plan exists
+) -> Result<(StatusCode, Json<ApiResponse<GroupResponse>>), HttpError> {
     state
         .repo
         .get_plan(plan_id)
@@ -315,7 +314,10 @@ pub async fn create_group(
         .map_err(AppError::internal)
         .map_err(HttpError::from)?;
 
-    Ok((StatusCode::CREATED, Json(GroupResponse::from(group))))
+    Ok(ApiResponse::with_status(
+        StatusCode::CREATED,
+        GroupResponse::from(group),
+    ))
 }
 
 #[utoipa::path(
@@ -335,7 +337,7 @@ pub async fn join_group(
     State(state): State<PlansState>,
     JwtAuthExtractor(user): JwtAuthExtractor,
     Json(body): Json<JoinGroupRequest>,
-) -> Result<(StatusCode, Json<GroupMemberResponse>), HttpError> {
+) -> Result<(StatusCode, Json<ApiResponse<GroupMemberResponse>>), HttpError> {
     let member = JoinGroup {
         repository: state.repo,
     }
@@ -343,5 +345,8 @@ pub async fn join_group(
     .await
     .map_err(HttpError::from)?;
 
-    Ok((StatusCode::CREATED, Json(GroupMemberResponse::from(member))))
+    Ok(ApiResponse::with_status(
+        StatusCode::CREATED,
+        GroupMemberResponse::from(member),
+    ))
 }

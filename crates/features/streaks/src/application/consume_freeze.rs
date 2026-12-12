@@ -18,7 +18,9 @@ impl<R: StreakRepository> ConsumeFreeze<R> {
     /// Returns `Err` if no freeze is equipped or day already processed.
     pub async fn execute(&self, user_id: Uuid, missed_day: NaiveDate) -> anyhow::Result<()> {
         let mut streak = self.repo.get_or_create(user_id).await?;
-        streak.consume_freeze(missed_day).map_err(|e| anyhow::anyhow!(e))?;
+        streak
+            .consume_freeze(missed_day)
+            .map_err(|e| anyhow::anyhow!(e))?;
         self.repo.save_streak(&streak).await?;
         self.repo.consume_one_freeze(user_id, missed_day).await?;
         Ok(())

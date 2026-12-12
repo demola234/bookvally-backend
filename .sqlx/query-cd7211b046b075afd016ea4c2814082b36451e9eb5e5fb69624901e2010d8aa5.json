@@ -1,0 +1,52 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT\n                u.id           AS user_id,\n                u.display_name AS display_name,\n                u.avatar_url   AS avatar_url,\n                f.id           AS friendship_id,\n                f.status::text AS \"status!\",\n                f.created_at   AS created_at\n            FROM friendships f\n            JOIN users u ON u.id = f.requester_id\n            WHERE f.addressee_id = $1 AND f.status = 'pending'\n            ORDER BY f.created_at DESC\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "user_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "display_name",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 2,
+        "name": "avatar_url",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "friendship_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 4,
+        "name": "status!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 5,
+        "name": "created_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      true,
+      false,
+      null,
+      false
+    ]
+  },
+  "hash": "cd7211b046b075afd016ea4c2814082b36451e9eb5e5fb69624901e2010d8aa5"
+}

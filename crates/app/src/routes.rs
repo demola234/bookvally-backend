@@ -1,9 +1,9 @@
-use std::sync::Arc;
 use axum::Router;
 use serde_json::json;
+use std::sync::Arc;
+use tower_governor::GovernorLayer;
 use utoipa::openapi::security::{HttpAuthScheme, HttpBuilder, SecurityScheme};
 use utoipa::OpenApi;
-use tower_governor::GovernorLayer;
 use utoipa_swagger_ui::SwaggerUi;
 
 use http_kit::{ErrorDetail, ErrorResponse};
@@ -91,13 +91,17 @@ pub fn all_routes(container: Arc<Container>) -> axum::Router {
         container.config.auth.refresh_ttl_secs as i64,
         container.config.auth.access_ttl_secs,
         container.redis.clone(),
-        container.kafka.clone(),
+        container.id_token_verifier.clone(),
     );
 
     let profile_state = feat_profile::wiring::ProfileState::new(
         container.db.clone(),
         container.jwt.clone(),
         container.redis.clone(),
+        container
+            .storage
+            .as_ref()
+            .map(|s| s.public_url(crate::upload::UPLOADS_PREFIX)),
     );
 
     let catalog_state = container.storage.as_ref().map(|s| {
@@ -110,7 +114,7 @@ pub fn all_routes(container: Arc<Container>) -> axum::Router {
     });
 
     let library_state =
-        feat_library::wiring::LibraryState::new(container.db.clone(), container.jwt.clone(), container.kafka.clone());
+        feat_library::wiring::LibraryState::new(container.db.clone(), container.jwt.clone());
 
     let tts_state = feat_tts::wiring::TtsState::new(container.db.clone(), container.jwt.clone());
 
@@ -126,7 +130,6 @@ pub fn all_routes(container: Arc<Container>) -> axum::Router {
     let social_state = feat_social::wiring::SocialState::new(
         container.db.clone(),
         container.jwt.clone(),
-        container.kafka.clone(),
         container.push.clone(),
     );
 
@@ -139,7 +142,7 @@ pub fn all_routes(container: Arc<Container>) -> axum::Router {
     let streaks_state = feat_streaks::wiring::StreaksState::new(
         container.db.clone(),
         container.jwt.clone(),
-        rust_decimal_macros::dec!(15),
+        rust_decimal::Decimal::from(container.config.streaks.daily_goal_minutes),
         container.kafka.clone(),
     );
 
@@ -160,13 +163,17 @@ pub fn all_routes(container: Arc<Container>) -> axum::Router {
         jwt: container.jwt.clone(),
     };
 
-    let reader_state = feat_reader::wiring::ReaderState::new(
-        container.db.clone(),
-        container.jwt.clone(),
-        container.kafka.clone(),
-    );
+    let reader_state =
+        feat_reader::wiring::ReaderState::new(container.db.clone(), container.jwt.clone());
 
-    let processed_spec: Arc<serde_json::Value> = Arc::new(build_openapi_spec());
+    let debug_routes = container.config.is_development();
+    let mut spec = build_openapi_spec();
+    if !debug_routes {
+        if let Some(paths) = spec["paths"].as_object_mut() {
+            paths.retain(|path, _| !path.starts_with("/v1/debug/"));
+        }
+    }
+    let processed_spec: Arc<serde_json::Value> = Arc::new(spec);
 
     let swagger_ui = SwaggerUi::new("/docs").config(utoipa_swagger_ui::Config::new([
         utoipa_swagger_ui::Url::new("Book Vally API", "/docs/openapi.json"),
@@ -182,33 +189,39 @@ pub fn all_routes(container: Arc<Container>) -> axum::Router {
                 move || async move { axum::Json((*spec).clone()) }
             }),
         )
+        .merge(match upload_state {
+            Some(state) => axum::Router::new().route(
+                "/v1/upload",
+                axum::routing::post(upload_image).with_state(state),
+            ),
+            None => storage_unavailable_routes(&["/v1/upload"]),
+        })
         .merge({
+            // Lets any logged-in user trigger pushes to their devices: dev only.
             let mut r = axum::Router::new();
-            if let Some(state) = upload_state {
+            if debug_routes {
                 r = r.route(
-                    "/v1/upload",
-                    axum::routing::post(upload_image).with_state(state),
+                    "/v1/debug/push",
+                    axum::routing::post(send_test_push).with_state(push_test_state),
                 );
             }
             r
         })
-        .route(
-            "/v1/debug/push",
-            axum::routing::post(send_test_push).with_state(push_test_state),
-        )
         .merge(swagger_ui)
         .merge(
             feat_auth::http::routes::routes()
                 .with_state(auth_state)
-                .layer(GovernorLayer::new(http_kit::auth_rate_limit_config())),
+                .layer(GovernorLayer::new({
+                    let config =
+                        http_kit::auth_rate_limit_config(container.client_ip_source.clone());
+                    crate::rate_limit::spawn_cleanup(config.clone());
+                    config
+                })),
         )
         .merge(feat_profile::http::routes::routes().with_state(profile_state))
-        .merge({
-            let mut r = axum::Router::new();
-            if let Some(state) = catalog_state {
-                r = r.merge(feat_catalog::http::routes::routes().with_state(state));
-            }
-            r
+        .merge(match catalog_state {
+            Some(state) => feat_catalog::http::routes::routes().with_state(state),
+            None => storage_unavailable_routes(&["/v1/catalog", "/v1/catalog/{*rest}"]),
         })
         .merge(feat_library::http::routes::routes().with_state(library_state))
         .merge(feat_reader::http::routes::routes().with_state(reader_state))
@@ -221,8 +234,28 @@ pub fn all_routes(container: Arc<Container>) -> axum::Router {
         .merge(feat_gamification::http::routes::routes().with_state(gamification_state))
         .layer(trace_layer())
         .layer(request_id_layer())
-        .layer(GovernorLayer::new(http_kit::global_rate_limit_config()))
+        .layer(GovernorLayer::new(crate::rate_limit::per_client_config(
+            container.jwt.clone(),
+            container.client_ip_source.clone(),
+        )))
+        .layer(GovernorLayer::new(
+            crate::rate_limit::per_ip_ceiling_config(container.client_ip_source.clone()),
+        ))
+        // Outermost, so rate-limit and routing errors get the JSON shape too.
+        .layer(axum::middleware::map_response(http_kit::json_errors))
         .with_state(container)
+}
+
+/// Answers 503 on routes that need file storage when none is configured.
+fn storage_unavailable_routes<S: Clone + Send + Sync + 'static>(paths: &[&str]) -> axum::Router<S> {
+    async fn unavailable() -> http_kit::HttpError {
+        http_kit::HttpError::from(kernel::AppError::ServiceUnavailable(
+            "file storage is not configured on this server".into(),
+        ))
+    }
+    paths.iter().fold(axum::Router::new(), |r, path| {
+        r.route(path, axum::routing::any(unavailable))
+    })
 }
 
 /// Returns true when `schema` is an inlined ApiResponse envelope object
@@ -254,11 +287,15 @@ fn factor_envelope(spec: &mut serde_json::Value) {
     });
 
     let methods = ["get", "post", "put", "patch", "delete"];
-    let Some(paths) = spec["paths"].as_object_mut() else { return };
+    let Some(paths) = spec["paths"].as_object_mut() else {
+        return;
+    };
 
     for (path, path_item) in paths.iter_mut() {
         for method in &methods {
-            let Some(op) = path_item.get_mut(method).and_then(|v| v.as_object_mut()) else { continue };
+            let Some(op) = path_item.get_mut(method).and_then(|v| v.as_object_mut()) else {
+                continue;
+            };
             if path == "/v1/upload" {
                 if let Some(rb) = op.get_mut("requestBody") {
                     if let Some(content) = rb.get_mut("content").and_then(|v| v.as_object_mut()) {
@@ -273,11 +310,18 @@ fn factor_envelope(spec: &mut serde_json::Value) {
                 }
             }
 
-            let Some(responses) = op.get_mut("responses").and_then(|v| v.as_object_mut()) else { continue };
+            let Some(responses) = op.get_mut("responses").and_then(|v| v.as_object_mut()) else {
+                continue;
+            };
             for response in responses.values_mut() {
-                let Some(content) = response.get_mut("content").and_then(|v| v.as_object_mut()) else { continue };
+                let Some(content) = response.get_mut("content").and_then(|v| v.as_object_mut())
+                else {
+                    continue;
+                };
                 for media in content.values_mut() {
-                    let Some(schema) = media.get_mut("schema") else { continue };
+                    let Some(schema) = media.get_mut("schema") else {
+                        continue;
+                    };
                     if is_envelope(schema) {
                         let data_schema = schema["properties"]["data"].clone();
                         *schema = json!({

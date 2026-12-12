@@ -3,7 +3,7 @@ use axum::{routing::get, Json, Router};
 use uuid::Uuid;
 
 use auth_kit::JwtAuthExtractor;
-use http_kit::{v1, HttpError, ApiResponse, ErrorResponse};
+use http_kit::{v1, ApiResponse, ErrorResponse, HttpError};
 use kernel::AppError;
 
 use crate::application::get_playback::GetTextChunks;
@@ -116,19 +116,20 @@ async fn get_voice(
     responses(
         (status = 200, description = "TTS-ready text chunks", body = inline(ApiResponse<Vec<TextChunkResponse>>)),
         (status = 401, description = "Unauthorized", body = ErrorResponse, example = json!({ "error": { "code": "UNAUTHORIZED", "detail": "missing or invalid bearer token" }, "status": 401, "message": "Unauthorized" })),
+        (status = 404, description = "No such book file, or it belongs to another user", body = ErrorResponse, example = json!({ "error": { "code": "NOT_FOUND", "detail": "the requested resource was not found" }, "status": 404, "message": "Not found" })),
     ),
     security(("bearer_auth" = []))
 )]
 async fn get_chunks(
     State(state): State<TtsState>,
-    _auth: JwtAuthExtractor,
+    JwtAuthExtractor(user): JwtAuthExtractor,
     Path(file_id): Path<Uuid>,
     Query(q): Query<GetChunksQuery>,
 ) -> Result<Json<ApiResponse<Vec<TextChunkResponse>>>, HttpError> {
     let chunks = GetTextChunks {
         repository: state.repo.clone(),
     }
-    .execute(file_id, q.chapter)
+    .execute(file_id, *user.id().as_uuid(), q.chapter)
     .await
     .map_err(HttpError::from)?;
 

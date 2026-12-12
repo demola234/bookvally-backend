@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT current_length, longest_length\n            FROM streaks WHERE user_id = $1\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "current_length",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 1,
+        "name": "longest_length",
+        "type_info": "Int4"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "743346056dd106f82048a155108afda36e0f15b28581dc99545afb0ff94ded6c"
+}

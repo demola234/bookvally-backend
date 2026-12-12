@@ -4,9 +4,9 @@ use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
-use crate::domain::{BookPaceProjection, Dashboard, GenreStat, MonthSummary, StreakInfo, WeekSummary};
-
-// ── Queries ───────────────────────────────────────────────────────────────────
+use crate::domain::{
+    BookPaceProjection, Dashboard, GenreStat, MonthSummary, StreakInfo, WeekSummary,
+};
 
 #[derive(Debug, Deserialize, IntoParams)]
 #[serde(rename_all = "camelCase")]
@@ -20,8 +20,6 @@ pub struct HistoryQuery {
 pub struct BookPaceQuery {
     pub library_item_id: Uuid,
 }
-
-// ── Responses ─────────────────────────────────────────────────────────────────
 
 #[derive(Debug, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -56,6 +54,7 @@ pub struct MonthSummaryResponse {
     pub pages: i32,
     pub sessions: i32,
     pub books_finished: i32,
+    pub xp_earned: i32,
 }
 
 impl From<MonthSummary> for MonthSummaryResponse {
@@ -67,6 +66,7 @@ impl From<MonthSummary> for MonthSummaryResponse {
             pages: m.pages,
             sessions: m.sessions,
             books_finished: m.books_finished,
+            xp_earned: m.xp_earned,
         }
     }
 }
@@ -127,8 +127,16 @@ impl From<Dashboard> for DashboardResponse {
             books_finished_all_time: d.books_finished_all_time,
             streak: d.streak.map(StreakInfoResponse::from),
             current_week: d.current_week.map(WeekSummaryResponse::from),
-            recent_months: d.recent_months.into_iter().map(MonthSummaryResponse::from).collect(),
-            genre_breakdown: d.genre_breakdown.into_iter().map(GenreStatResponse::from).collect(),
+            recent_months: d
+                .recent_months
+                .into_iter()
+                .map(MonthSummaryResponse::from)
+                .collect(),
+            genre_breakdown: d
+                .genre_breakdown
+                .into_iter()
+                .map(GenreStatResponse::from)
+                .collect(),
         }
     }
 }

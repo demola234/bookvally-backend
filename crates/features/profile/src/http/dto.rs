@@ -3,22 +3,34 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
-use crate::domain::{
-    profile::{Profile, ProfileVisibility},
-    reminder::Reminder,
-    settings::UserSettings,
-};
+use crate::domain::{profile::Profile, reminder::Reminder, settings::UserSettings};
 
 #[derive(Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct UpdateProfileRequest {
+    /// 1 to 50 characters; surrounding spaces are trimmed.
+    pub display_name: Option<String>,
+    /// URL returned by `POST /v1/upload`; `null` removes the avatar.
+    #[serde(default, deserialize_with = "present")]
+    #[schema(value_type = Option<String>)]
+    pub avatar_url: Option<Option<String>>,
     pub bio: Option<String>,
     pub pronouns: Option<String>,
     pub location: Option<String>,
     pub banner_url: Option<String>,
+    /// `public`, `friends` or `private`.
     pub visibility: Option<String>,
     pub favorite_genres: Option<String>,
     pub reading_since: Option<String>,
+}
+
+/// Tells an explicit `null` (`Some(None)`) apart from a missing field (`None`).
+fn present<'de, D, T>(d: D) -> Result<Option<Option<T>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    Option::<T>::deserialize(d).map(Some)
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -34,6 +46,8 @@ pub struct UpdateSettingsRequest {
     pub daily_goal_minutes: Option<i16>,
     pub activity_sharing: Option<bool>,
     pub contact_matching_opt_in: Option<bool>,
+    /// IANA timezone, e.g. "America/New_York"; reading days are counted in it.
+    pub timezone: Option<String>,
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -52,12 +66,13 @@ pub struct UpdateReminderRequest {
     pub enabled: Option<bool>,
 }
 
-// ── Responses ────────────────────────────────────────────────
-
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ProfileResponse {
     pub user_id: Uuid,
+    pub handle: String,
+    pub display_name: Option<String>,
+    pub avatar_url: Option<String>,
     pub bio: Option<String>,
     pub pronouns: Option<String>,
     pub location: Option<String>,
@@ -75,14 +90,14 @@ impl From<Profile> for ProfileResponse {
     fn from(p: Profile) -> Self {
         Self {
             user_id: p.user_id,
+            handle: p.handle,
+            display_name: p.display_name,
+            avatar_url: p.avatar_url,
             bio: p.bio,
             pronouns: p.pronouns,
             location: p.location,
             banner_url: p.banner_url,
-            visibility: match p.visibility {
-                ProfileVisibility::Public => "public".into(),
-                ProfileVisibility::Private => "private".into(),
-            },
+            visibility: p.visibility.as_str().into(),
             favorite_genres: p.favorite_genres,
             reading_since: p.reading_since.map(|d| d.to_string()),
             followers_count: p.followers_count,
@@ -107,6 +122,7 @@ pub struct SettingsResponse {
     pub daily_goal_minutes: i16,
     pub activity_sharing: bool,
     pub contact_matching_opt_in: bool,
+    pub timezone: String,
     pub updated_at: DateTime<Utc>,
 }
 
@@ -131,6 +147,7 @@ impl From<UserSettings> for SettingsResponse {
             daily_goal_minutes: s.daily_goal_minutes,
             activity_sharing: s.activity_sharing,
             contact_matching_opt_in: s.contact_matching_opt_in,
+            timezone: s.timezone,
             updated_at: s.updated_at,
         }
     }

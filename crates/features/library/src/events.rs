@@ -5,9 +5,8 @@ use uuid::Uuid;
 pub const READING_SESSION_LOGGED: &str = "reading_session.logged";
 pub const BOOK_FINISHED: &str = "book.finished";
 
-/// Published to `reading.event` whenever a reading session is saved via the library endpoint.
-/// Shape is intentionally identical to `reader::events::ReadingSessionLogged` so that
-/// gamification and streaks consumers need no changes — Kafka is the contract.
+/// Published to `reading.event` when a session is saved via the library
+/// endpoint. Same shape as `reader::events::ReadingSessionLogged`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ReadingSessionLogged {
     pub user_id: Uuid,
@@ -15,6 +14,9 @@ pub struct ReadingSessionLogged {
     pub minutes: f64,
     pub pages_read: i32,
     pub session_mode: String,
+    /// When the reading happened; activity is credited to this time.
+    pub ended_at: DateTime<Utc>,
+    /// When the API recorded the session.
     pub logged_at: DateTime<Utc>,
 }
 

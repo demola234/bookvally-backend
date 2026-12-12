@@ -1,8 +1,10 @@
 use anyhow::Result;
 use auth_kit::JwtConfig;
 use cache::ConnectionManager;
-use feat_social::application::ports::PushGateway;
+use feat_auth::adapters::{JwksIdTokenVerifier, OidcClientIds};
+use feat_auth::application::ports::IdTokenVerifier;
 use feat_social::adapters::push_gateway::{FcmPushGateway, NoopPushGateway};
+use feat_social::application::ports::PushGateway;
 use messaging::KafkaProducer;
 use persistence::PgPool;
 use std::sync::Arc;
@@ -19,6 +21,8 @@ pub struct Container {
     pub jwt: JwtConfig,
     pub storage: Option<Arc<dyn StorageService>>,
     pub push: Arc<dyn PushGateway>,
+    pub id_token_verifier: Arc<dyn IdTokenVerifier>,
+    pub client_ip_source: http_kit::ClientIpSource,
 }
 
 impl Container {
@@ -35,7 +39,8 @@ impl Container {
             config.auth.jwt_secret.clone(),
             config.auth.access_ttl_secs as i64,
             config.auth.refresh_ttl_secs as i64,
-        );
+        )
+        .with_revocation_store(redis.clone());
 
         let storage: Option<Arc<dyn StorageService>> = match &config.storage {
             Some(s) => {
@@ -46,12 +51,15 @@ impl Container {
                     access_key_id: s.access_key_id.clone(),
                     secret_access_key: s.secret_access_key.clone(),
                     public_url: s.public_url.clone(),
+                    force_path_style: s.force_path_style,
                 })
                 .await?;
                 Some(Arc::new(r2))
             }
             None => {
-                tracing::warn!("no storage config found");
+                tracing::warn!(
+                    "no storage config found: catalog import and image upload will return 503"
+                );
                 None
             }
         };
@@ -64,6 +72,27 @@ impl Container {
             }
         };
 
+        let verifier = JwksIdTokenVerifier::new(OidcClientIds {
+            google: config.auth.google_client_ids.clone(),
+            apple: config.auth.apple_client_ids.clone(),
+        });
+        let enabled = verifier.enabled_providers();
+        if enabled.is_empty() {
+            tracing::warn!(
+                "no OAuth client IDs configured (auth.google_client_ids / auth.apple_client_ids): all logins will be rejected"
+            );
+        } else {
+            tracing::info!(providers = ?enabled, "OAuth sign-in enabled");
+        }
+        let id_token_verifier: Arc<dyn IdTokenVerifier> = Arc::new(verifier);
+
+        let client_ip_source = http_kit::ClientIpSource::parse(
+            &config.server.client_ip_source,
+            config.server.trusted_proxy_hops,
+        )
+        .map_err(|e| anyhow::anyhow!(e))?;
+        tracing::info!(source = ?client_ip_source, "rate limiting keyed on client IP from");
+
         Ok(Arc::new(Self {
             config,
             db,
@@ -72,6 +101,8 @@ impl Container {
             jwt,
             storage,
             push,
+            id_token_verifier,
+            client_ip_source,
         }))
     }
 }

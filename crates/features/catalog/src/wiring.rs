@@ -15,6 +15,7 @@ pub struct CatalogState {
     pub redis: ConnectionManager,
     pub importer: Arc<CloudImporter>,
     pub parser: Arc<BookFileParser>,
+    pub storage: Arc<dyn StorageService>,
 }
 
 impl CatalogState {
@@ -28,7 +29,10 @@ impl CatalogState {
             repo: PgCatalogRepository::new(pool),
             jwt,
             importer: Arc::new(CloudImporter::new(storage.clone())),
-            parser: Arc::new(BookFileParser { storage }),
+            parser: Arc::new(BookFileParser {
+                storage: storage.clone(),
+            }),
+            storage,
             redis,
         }
     }

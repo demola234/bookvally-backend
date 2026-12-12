@@ -20,16 +20,31 @@ impl TryFrom<String> for BookFormat {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ImportStatus {
+    /// Created for a device upload; queued once the client confirms it.
+    AwaitingUpload,
     Pending,
     Importing,
     Completed,
     Failed,
 }
 
+impl ImportStatus {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::AwaitingUpload => "awaiting_upload",
+            Self::Pending => "pending",
+            Self::Importing => "importing",
+            Self::Completed => "completed",
+            Self::Failed => "failed",
+        }
+    }
+}
+
 impl TryFrom<String> for ImportStatus {
     type Error = String;
     fn try_from(s: String) -> Result<Self, Self::Error> {
         match s.as_str() {
+            "awaiting_upload" => Ok(Self::AwaitingUpload),
             "pending" => Ok(Self::Pending),
             "importing" => Ok(Self::Importing),
             "completed" => Ok(Self::Completed),
@@ -53,5 +68,9 @@ pub struct BookFile {
     pub import_status: ImportStatus,
     pub import_progress: Option<i16>,
     pub imported_at: Option<DateTime<Utc>>,
+    /// Why the last import attempt failed, if it did.
+    pub import_error: Option<String>,
+    /// The shelf entry created when the import completed.
+    pub library_item_id: Option<Uuid>,
     pub created_at: DateTime<Utc>,
 }

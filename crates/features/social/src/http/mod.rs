@@ -12,6 +12,7 @@ use crate::http::dto::*;
         routes::list_friends,
         routes::add_friend,
         routes::list_pending,
+        routes::find_user,
         routes::respond_friend,
         routes::remove_friend,
         routes::create_invite,
@@ -24,6 +25,8 @@ use crate::http::dto::*;
     components(schemas(
         FriendResponse,
         InviteResponse,
+        AcceptInviteResponse,
+        UserCardResponse,
         NotificationResponse,
         AddFriendRequest,
         RespondFriendRequest,

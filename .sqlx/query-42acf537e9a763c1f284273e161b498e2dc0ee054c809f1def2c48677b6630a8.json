@@ -1,0 +1,46 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT\n                lm.user_id      AS user_id,\n                u.display_name  AS display_name,\n                u.avatar_url    AS avatar_url,\n                lm.xp           AS xp,\n                COALESCE(lm.rank, ROW_NUMBER() OVER (ORDER BY lm.xp DESC, lm.joined_at))::smallint AS rank\n            FROM league_memberships lm\n            JOIN users u ON u.id = lm.user_id\n            WHERE lm.cohort_id = $1\n            ORDER BY lm.xp DESC, lm.joined_at\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "user_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "display_name",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 2,
+        "name": "avatar_url",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "xp",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 4,
+        "name": "rank",
+        "type_info": "Int2"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      true,
+      false,
+      null
+    ]
+  },
+  "hash": "42acf537e9a763c1f284273e161b498e2dc0ee054c809f1def2c48677b6630a8"
+}

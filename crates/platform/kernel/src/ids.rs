@@ -15,6 +15,12 @@ impl UserId {
     }
 }
 
+impl Default for UserId {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl From<UserId> for Uuid {
     fn from(user_id: UserId) -> Self {
         user_id.0

@@ -10,6 +10,9 @@ pub enum AppError {
     UnprocessableEntity(String),
     #[error("internal error: {0}")]
     Internal(String),
+    /// A dependency the route needs (e.g. file storage) isn't available.
+    #[error("service unavailable: {0}")]
+    ServiceUnavailable(String),
 }
 
 impl AppError {

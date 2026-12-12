@@ -27,7 +27,7 @@ refresh_ttl_secs = 2592000
 [streaks]
 daily_goal_minutes   = 15
 max_equipped_freezes = 2
-rollover_cron        = "0 0 * * *"
+rollover_interval_secs = 900  # sweep for missed local days every 15 min
 
 [telemetry]
 service_name    = "bookvally-api"

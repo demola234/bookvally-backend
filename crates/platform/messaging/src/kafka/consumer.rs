@@ -17,6 +17,9 @@ impl KafkaConsumer {
             .set("bootstrap.servers", broker)
             .set("group.id", group_id)
             .set("enable.auto.commit", "true")
+            // Offsets are stored via `mark_done` after handling, so a message
+            // that fails mid-processing isn't skipped.
+            .set("enable.auto.offset.store", "false")
             .set("auto.offset.reset", "earliest")
             .set("allow.auto.create.topics", "true")
             .create::<StreamConsumer>()?;
@@ -27,6 +30,15 @@ impl KafkaConsumer {
     pub async fn next_message(&self) -> anyhow::Result<OwnedMessage> {
         let msg = self.inner.recv().await?;
         Ok(msg.detach())
+    }
+
+    /// Marks `msg` as fully handled so its offset is committed. Call only
+    /// after processing succeeded or the message was dead-lettered.
+    pub fn mark_done(&self, msg: &OwnedMessage) -> anyhow::Result<()> {
+        // librdkafka stores `offset + 1`, i.e. the next message to read.
+        self.inner
+            .store_offset(msg.topic(), msg.partition(), msg.offset())?;
+        Ok(())
     }
 
     pub fn decode<T: Serialize + DeserializeOwned>(

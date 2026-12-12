@@ -12,9 +12,12 @@ pub trait TtsRepository: Send + Sync + Clone {
         tier: Option<VoiceTier>,
     ) -> anyhow::Result<Vec<Voice>>;
 
+    /// Parsed text of a book file, only if `user_id` owns the file.
+    /// Returns `None` when the file doesn't exist or belongs to someone else.
     async fn get_text_chunks(
         &self,
         book_file_id: Uuid,
+        user_id: Uuid,
         chapter: Option<i32>,
-    ) -> anyhow::Result<Vec<TextChunk>>;
+    ) -> anyhow::Result<Option<Vec<TextChunk>>>;
 }

@@ -10,6 +10,22 @@ pub enum SessionMode {
 }
 
 impl SessionMode {
+    /// `session_mode` enum value ('read' | 'listen'); the API uses "text" | "tts".
+    pub fn db_value(&self) -> &'static str {
+        match self {
+            Self::Text => "read",
+            Self::Tts => "listen",
+        }
+    }
+
+    pub fn from_db_value(s: &str) -> Option<Self> {
+        match s {
+            "read" => Some(Self::Text),
+            "listen" => Some(Self::Tts),
+            _ => None,
+        }
+    }
+
     pub fn as_str(&self) -> &'static str {
         match self {
             Self::Text => "text",
@@ -44,6 +60,7 @@ pub struct ReaderSession {
 }
 
 impl ReaderSession {
+    #[allow(clippy::too_many_arguments)] // plain field-by-field constructor
     pub fn new(
         user_id: Uuid,
         library_item_id: Uuid,

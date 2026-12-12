@@ -27,7 +27,12 @@ impl CloudR2Storage {
             .load()
             .await;
 
-        let client = Client::new(&sdk_config);
+        // Local S3 servers (rustfs, MinIO) on localhost can't serve
+        // `bucket.host` virtual-host URLs.
+        let s3_config = aws_sdk_s3::config::Builder::from(&sdk_config)
+            .force_path_style(config.force_path_style)
+            .build();
+        let client = Client::from_conf(s3_config);
         Ok(Self {
             client,
             bucket: config.bucket.clone(),
@@ -45,6 +50,10 @@ impl CloudR2Storage {
 
 #[async_trait]
 impl StorageService for CloudR2Storage {
+    fn public_url(&self, key: &str) -> String {
+        self.cdn_url(key)
+    }
+
     async fn upload(
         &self,
         key: &str,
@@ -92,6 +101,51 @@ impl StorageService for CloudR2Storage {
         })
     }
 
+    async fn presign_upload_sized(
+        &self,
+        key: &str,
+        content_type: &str,
+        content_length: i64,
+        ttl_secs: u32,
+    ) -> Result<PresignedUpload, StorageError> {
+        use aws_sdk_s3::presigning::PresigningConfig;
+        use std::time::Duration;
+
+        let presigned = self
+            .client
+            .put_object()
+            .bucket(&self.bucket)
+            .key(key)
+            .content_type(content_type)
+            .content_length(content_length)
+            .presigned(
+                PresigningConfig::expires_in(Duration::from_secs(ttl_secs as u64))
+                    .map_err(|e| StorageError::PresignUploadError(e.to_string()))?,
+            )
+            .await
+            .map_err(|e| StorageError::PresignUploadError(e.to_string()))?;
+
+        Ok(PresignedUpload {
+            upload_url: presigned.uri().to_string(),
+            cdn_url: self.cdn_url(key),
+        })
+    }
+
+    async fn object_size(&self, key: &str) -> Result<Option<i64>, StorageError> {
+        match self
+            .client
+            .head_object()
+            .bucket(&self.bucket)
+            .key(key)
+            .send()
+            .await
+        {
+            Ok(head) => Ok(Some(head.content_length().unwrap_or(0))),
+            Err(e) if e.as_service_error().is_some_and(|s| s.is_not_found()) => Ok(None),
+            Err(e) => Err(StorageError::InternalError(e.to_string())),
+        }
+    }
+
     async fn download(&self, key: &str) -> Result<Vec<u8>, StorageError> {
         let resp = self
             .client
@@ -132,4 +186,7 @@ pub struct CloudR2StorageConfig {
     pub access_key_id: String,
     pub secret_access_key: String,
     pub public_url: Option<String>,
+    /// `endpoint/bucket/key` URLs instead of `bucket.endpoint/key`.
+    #[serde(default)]
+    pub force_path_style: bool,
 }

@@ -8,12 +8,13 @@ use serde::Serialize;
 use uuid::Uuid;
 
 use auth_kit::{JwtAuthExtractor, JwtConfig};
-use http_kit::ErrorResponse;
 use http_kit::HttpError;
+use http_kit::{ApiResponse, ErrorResponse};
 use kernel::AppError;
 use storage::StorageService;
 
-// ── State ─────────────────────────────────────────────────────────────────────
+/// Folder for images uploaded through `/v1/upload` (avatars must live here).
+pub const UPLOADS_PREFIX: &str = "uploads/";
 
 #[derive(Clone)]
 pub struct UploadState {
@@ -27,8 +28,6 @@ impl AsRef<JwtConfig> for UploadState {
     }
 }
 
-// ── Request ───────────────────────────────────────────────────────────────────
-
 /// Multipart form body for image upload.
 #[derive(utoipa::ToSchema)]
 #[allow(dead_code)]
@@ -38,8 +37,6 @@ pub struct UploadImageRequest {
     pub image: String,
 }
 
-// ── Response ──────────────────────────────────────────────────────────────────
-
 #[derive(Serialize, utoipa::ToSchema)]
 pub struct UploadResponse {
     pub url: String,
@@ -47,8 +44,6 @@ pub struct UploadResponse {
     pub width: u32,
     pub height: u32,
 }
-
-// ── Handler ───────────────────────────────────────────────────────────────────
 
 #[utoipa::path(
     post,
@@ -61,8 +56,8 @@ pub struct UploadResponse {
         content = inline(UploadImageRequest),
     ),
     responses(
-        (status = 200, description = "Image uploaded", body = UploadResponse),
-        (status = 400, description = "No image field or invalid image", body = ErrorResponse, example = json!({ "error": { "code": "BAD_REQUEST", "detail": "bad request" }, "status": 400, "message": "Bad request" })),
+        (status = 200, description = "Image uploaded", body = inline(ApiResponse<UploadResponse>)),
+        (status = 422, description = "No image field or invalid image", body = ErrorResponse, example = json!({ "error": { "code": "UNPROCESSABLE_ENTITY", "detail": "missing 'image' field in multipart body" }, "status": 422, "message": "Unprocessable entity" })),
         (status = 401, description = "Unauthorized", body = ErrorResponse, example = json!({ "error": { "code": "UNAUTHORIZED", "detail": "missing or invalid bearer token" }, "status": 401, "message": "Unauthorized" })),
     ),
     security(("bearer_auth" = []))
@@ -71,7 +66,7 @@ pub async fn upload_image(
     State(state): State<UploadState>,
     _auth: JwtAuthExtractor,
     mut multipart: Multipart,
-) -> Result<Json<UploadResponse>, HttpError> {
+) -> Result<Json<ApiResponse<UploadResponse>>, HttpError> {
     while let Some(field) = multipart
         .next_field()
         .await
@@ -101,7 +96,7 @@ pub async fn upload_image(
             .map_err(|e| HttpError::from(AppError::internal(anyhow::anyhow!("{e}"))))?;
 
         let key = format!(
-            "uploads/{}.{}",
+            "{UPLOADS_PREFIX}{}.{}",
             Uuid::new_v4(),
             ext_from_content_type(&content_type)
         );
@@ -112,7 +107,7 @@ pub async fn upload_image(
             .await
             .map_err(|e| HttpError::from(AppError::internal(anyhow::anyhow!("{e}"))))?;
 
-        return Ok(Json(UploadResponse {
+        return Ok(ApiResponse::ok(UploadResponse {
             url,
             blurhash,
             width,
@@ -124,8 +119,6 @@ pub async fn upload_image(
         "missing 'image' field in multipart body".into(),
     )))
 }
-
-// ── Helpers ───────────────────────────────────────────────────────────────────
 
 fn generate_blurhash(bytes: &[u8]) -> Result<String, Box<dyn std::error::Error + Send + Sync>> {
     let img = image::load_from_memory(bytes)?;

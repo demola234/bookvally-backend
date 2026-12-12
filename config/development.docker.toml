@@ -1,0 +1,14 @@
+# Runtime override for running the api binary inside a container on the
+# bookvally-backend_default compose network. Bind-mounted over
+# config/development.toml at `docker run` time — not baked into the image,
+# and not loaded by `just`/local cargo runs.
+#
+# Needed because kafka.brokers is list-typed and config.rs's env-var
+# overrides don't support list fields (see .dev.env.example), so unlike
+# database.url/redis.url this can't be fixed with an -e flag alone.
+
+[auth]
+jwt_secret = "2ada7247ccb35efd2233f9bbca28492a5ef8e532e49b245bdfb2dde4082d000d"
+
+[kafka]
+brokers = ["kafka:29092"]

@@ -5,10 +5,12 @@ use axum::{
     routing::{delete, get, patch, post},
     Json, Router,
 };
-use http_kit::{v1, HttpError, ApiResponse, ErrorResponse};
+use http_kit::{v1, ApiResponse, ErrorResponse, HttpError};
 use kernel::AppError;
+use messaging::Outbox;
 use uuid::Uuid;
 
+use crate::adapters::repository::PgLibraryRepository;
 use crate::application::{
     add_to_shelf::{AddToShelf, AddToShelfInput},
     log_session::{LogSession, LogSessionInput},
@@ -67,7 +69,7 @@ pub async fn add_to_shelf(
     State(state): State<LibraryState>,
     JwtAuthExtractor(user): JwtAuthExtractor,
     Json(body): Json<AddToShelfRequest>,
-) -> Result<(StatusCode, Json<CreatedResponse>), HttpError> {
+) -> Result<(StatusCode, Json<ApiResponse<CreatedResponse>>), HttpError> {
     let added_via = AddedVia::try_from(body.added_via)
         .map_err(|e| HttpError::from(AppError::UnprocessableEntity(e.to_string())))?;
 
@@ -85,7 +87,10 @@ pub async fn add_to_shelf(
     .await
     .map_err(HttpError::from)?;
 
-    Ok((StatusCode::CREATED, Json(CreatedResponse { id })))
+    Ok(ApiResponse::with_status(
+        StatusCode::CREATED,
+        CreatedResponse { id },
+    ))
 }
 
 #[utoipa::path(get, summary = "List shelf items", path = "/v1/library", tag = "library",
@@ -196,22 +201,24 @@ pub async fn update_shelf_item(
         .transpose()
         .map_err(|e| HttpError::from(AppError::UnprocessableEntity(e.to_string())))?;
 
-    let item = UpdateItem {
-        repository: state.repo,
-        kafka: state.kafka,
-    }
-    .execute(
-        id,
-        *user.id().as_uuid(),
-        UpdateItemInput {
-            status,
-            current_page: body.current_page,
-            current_locator: body.current_locator,
-            progress_pct: body.progress_pct,
-            rating: body.rating,
-        },
-    )
+    let input = UpdateItemInput {
+        status,
+        current_page: body.current_page,
+        current_locator: body.current_locator,
+        progress_pct: body.progress_pct,
+        rating: body.rating,
+    };
+    // Item update and its book.finished event (if any) commit together.
+    let item = persistence::transaction(&state.pool, |db| async move {
+        UpdateItem {
+            repository: PgLibraryRepository::with_db(db.clone()),
+            outbox: Outbox::new(db),
+        }
+        .execute(id, *user.id().as_uuid(), input)
+        .await
+    })
     .await
+    .map_err(|e| HttpError::from(AppError::internal(e)))?
     .map_err(HttpError::from)?;
 
     Ok(ApiResponse::ok(LibraryItemResponse::from(item)))
@@ -246,6 +253,7 @@ pub async fn remove_from_shelf(
     security(("bearer_auth" = [])),
     responses(
         (status = 201, body = inline(ApiResponse<CreatedResponse>)),
+        (status = 200, description = "A retry with a clientSessionId already recorded: the original session id", body = inline(ApiResponse<CreatedResponse>)),
         (status = 404, description = "Not found", body = ErrorResponse, example = json!({ "error": { "code": "NOT_FOUND", "detail": "the requested resource was not found" }, "status": 404, "message": "Not found" })),
         (status = 422, description = "Invalid session times", body = ErrorResponse, example = json!({ "error": { "code": "UNPROCESSABLE_ENTITY", "detail": "validation failed: check request body" }, "status": 422, "message": "Unprocessable entity" })),
     )
@@ -255,32 +263,41 @@ pub async fn log_session(
     JwtAuthExtractor(user): JwtAuthExtractor,
     Path(id): Path<Uuid>,
     Json(body): Json<LogSessionRequest>,
-) -> Result<(StatusCode, Json<CreatedResponse>), HttpError> {
+) -> Result<(StatusCode, Json<ApiResponse<CreatedResponse>>), HttpError> {
     let mode = SessionMode::try_from(body.mode)
         .map_err(|e| HttpError::from(AppError::UnprocessableEntity(e.to_string())))?;
 
-    let session_id = LogSession {
-        repository: state.repo,
-        kafka: state.kafka,
-    }
-    .execute(
-        id,
-        *user.id().as_uuid(),
-        LogSessionInput {
-            mode,
-            voice_id: body.voice_id,
-            started_at: body.started_at,
-            ended_at: body.ended_at,
-            pages_read: body.pages_read,
-            minutes: body.minutes,
-        },
-    )
+    let input = LogSessionInput {
+        client_session_id: body.client_session_id,
+        mode,
+        voice_id: body.voice_id,
+        started_at: body.started_at,
+        ended_at: body.ended_at,
+        pages_read: body.pages_read,
+        minutes: body.minutes,
+    };
+    // Session row and its reading_session.logged event commit together.
+    let (session_id, created) = persistence::transaction(&state.pool, |db| async move {
+        LogSession {
+            repository: PgLibraryRepository::with_db(db.clone()),
+            outbox: Outbox::new(db),
+        }
+        .execute(id, *user.id().as_uuid(), input)
+        .await
+    })
     .await
+    .map_err(|e| HttpError::from(AppError::internal(e)))?
     .map_err(HttpError::from)?;
 
-    Ok((
-        StatusCode::CREATED,
-        Json(CreatedResponse { id: session_id }),
+    // 200 for a retry of a session already recorded.
+    let status = if created {
+        StatusCode::CREATED
+    } else {
+        StatusCode::OK
+    };
+    Ok(ApiResponse::with_status(
+        status,
+        CreatedResponse { id: session_id },
     ))
 }
 
@@ -329,7 +346,7 @@ pub async fn create_highlight(
     JwtAuthExtractor(user): JwtAuthExtractor,
     Path(id): Path<Uuid>,
     Json(body): Json<CreateHighlightRequest>,
-) -> Result<(StatusCode, Json<CreatedResponse>), HttpError> {
+) -> Result<(StatusCode, Json<ApiResponse<CreatedResponse>>), HttpError> {
     let highlight_id = CreateHighlight {
         repository: state.repo,
     }
@@ -347,9 +364,9 @@ pub async fn create_highlight(
     .await
     .map_err(HttpError::from)?;
 
-    Ok((
+    Ok(ApiResponse::with_status(
         StatusCode::CREATED,
-        Json(CreatedResponse { id: highlight_id }),
+        CreatedResponse { id: highlight_id },
     ))
 }
 
@@ -465,7 +482,7 @@ pub async fn create_bookmark(
     JwtAuthExtractor(user): JwtAuthExtractor,
     Path(id): Path<Uuid>,
     Json(body): Json<CreateBookmarkRequest>,
-) -> Result<(StatusCode, Json<CreatedResponse>), HttpError> {
+) -> Result<(StatusCode, Json<ApiResponse<CreatedResponse>>), HttpError> {
     let bookmark_id = CreateBookmark {
         repository: state.repo,
     }
@@ -481,9 +498,9 @@ pub async fn create_bookmark(
     .await
     .map_err(HttpError::from)?;
 
-    Ok((
+    Ok(ApiResponse::with_status(
         StatusCode::CREATED,
-        Json(CreatedResponse { id: bookmark_id }),
+        CreatedResponse { id: bookmark_id },
     ))
 }
 

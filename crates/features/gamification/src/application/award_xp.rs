@@ -19,13 +19,7 @@ impl<R: GamificationRepository> AwardXp<R> {
     ) -> Result<(XpEvent, GameState), AppError> {
         let event = self
             .repository
-            .award_xp(
-                user_id,
-                amount,
-                &source,
-                ref_type.as_deref(),
-                ref_id,
-            )
+            .award_xp(user_id, amount, &source, ref_type.as_deref(), ref_id)
             .await
             .map_err(AppError::internal)?;
 

@@ -1,0 +1,42 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO plan_progress (id, subscription_id, plan_day_id, completed_at)\n            VALUES ($1, $2, $3, now())\n            ON CONFLICT (subscription_id, plan_day_id)\n            DO UPDATE SET completed_at = EXCLUDED.completed_at\n            RETURNING id, subscription_id, plan_day_id, completed_at\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "subscription_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "plan_day_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 3,
+        "name": "completed_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "7b2aac5c1025b54d969583cd0219fbe58fffe4096e5ca85d0ff6e03fd33ad8d8"
+}

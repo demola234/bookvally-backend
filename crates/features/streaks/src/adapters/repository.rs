@@ -1,6 +1,6 @@
 use async_trait::async_trait;
 use chrono::NaiveDate;
-use persistence::PgPool;
+use persistence::{Db, PgPool};
 use rust_decimal::Decimal;
 use uuid::Uuid;
 
@@ -9,11 +9,16 @@ use crate::domain::{DailyActivity, Streak};
 
 #[derive(Clone)]
 pub struct PgStreakRepository {
-    db: PgPool,
+    db: Db,
 }
 
 impl PgStreakRepository {
     pub fn new(db: PgPool) -> Self {
+        Self { db: db.into() }
+    }
+
+    /// Repository bound to a handle, e.g. a transaction.
+    pub fn with_db(db: Db) -> Self {
         Self { db }
     }
 }
@@ -40,6 +45,33 @@ struct ActivityRow {
 
 #[async_trait]
 impl StreakRepository for PgStreakRepository {
+    async fn find(&self, user_id: Uuid) -> anyhow::Result<Option<Streak>> {
+        let row: Option<StreakRow> = sqlx::query_as(
+            "SELECT user_id, current_length, longest_length, started_on, last_extended_on, freezes_equipped
+             FROM streaks WHERE user_id = $1",
+        )
+        .bind(user_id)
+        .fetch_optional(&mut *self.db.conn().await?)
+        .await?;
+        Ok(row.map(|r| Streak {
+            user_id: r.user_id,
+            current_length: r.current_length,
+            longest_length: r.longest_length,
+            started_on: r.started_on,
+            last_extended_on: r.last_extended_on,
+            freezes_equipped: r.freezes_equipped,
+        }))
+    }
+
+    async fn daily_goal_minutes(&self, user_id: Uuid) -> anyhow::Result<Option<i16>> {
+        Ok(
+            sqlx::query_scalar("SELECT daily_goal_minutes FROM user_settings WHERE user_id = $1")
+                .bind(user_id)
+                .fetch_optional(&mut *self.db.conn().await?)
+                .await?,
+        )
+    }
+
     async fn get_or_create(&self, user_id: Uuid) -> anyhow::Result<Streak> {
         let row = sqlx::query_as!(
             StreakRow,
@@ -52,7 +84,7 @@ impl StreakRepository for PgStreakRepository {
             "#,
             user_id,
         )
-        .fetch_one(&self.db)
+        .fetch_one(&mut *self.db.conn().await?)
         .await?;
 
         Ok(Streak {
@@ -84,7 +116,7 @@ impl StreakRepository for PgStreakRepository {
             streak.last_extended_on,
             streak.freezes_equipped,
         )
-        .execute(&self.db)
+        .execute(&mut *self.db.conn().await?)
         .await?;
         Ok(())
     }
@@ -105,7 +137,7 @@ impl StreakRepository for PgStreakRepository {
             user_id,
             date,
         )
-        .fetch_one(&self.db)
+        .fetch_one(&mut *self.db.conn().await?)
         .await?;
 
         Ok(DailyActivity {
@@ -136,7 +168,7 @@ impl StreakRepository for PgStreakRepository {
             activity.xp_earned,
             activity.met_daily_goal,
         )
-        .execute(&self.db)
+        .execute(&mut *self.db.conn().await?)
         .await?;
         Ok(())
     }
@@ -146,7 +178,7 @@ impl StreakRepository for PgStreakRepository {
             "SELECT COUNT(*) AS count FROM streak_freezes WHERE user_id = $1 AND status = 'available'",
             user_id,
         )
-        .fetch_one(&self.db)
+        .fetch_one(&mut *self.db.conn().await?)
         .await?;
         Ok(row.count.unwrap_or(0))
     }
@@ -165,25 +197,55 @@ impl StreakRepository for PgStreakRepository {
             user_id,
             used_on,
         )
-        .execute(&self.db)
+        .execute(&mut *self.db.conn().await?)
         .await?;
         Ok(())
     }
 
-    async fn find_streaks_needing_rollover(
-        &self,
-        yesterday: NaiveDate,
-    ) -> anyhow::Result<Vec<Uuid>> {
-        let rows = sqlx::query!(
+    async fn find_streaks_needing_rollover(&self) -> anyhow::Result<Vec<Uuid>> {
+        Ok(sqlx::query_scalar(
             r#"
-            SELECT user_id FROM streaks
-            WHERE current_length > 0
-              AND (last_extended_on IS NULL OR last_extended_on < $1)
+            SELECT s.user_id
+            FROM streaks s
+            JOIN users u ON u.id = s.user_id
+            WHERE s.current_length > 0
+              AND (s.last_extended_on IS NULL
+                   OR s.last_extended_on < (now() AT TIME ZONE u.timezone)::date - 1)
             "#,
-            yesterday,
         )
-        .fetch_all(&self.db)
+        .fetch_all(&mut *self.db.conn().await?)
+        .await?)
+    }
+
+    async fn met_days(&self, user_id: Uuid, since: NaiveDate) -> anyhow::Result<Vec<NaiveDate>> {
+        Ok(sqlx::query_scalar(
+            "SELECT activity_date FROM daily_activity
+             WHERE user_id = $1 AND met_daily_goal AND activity_date >= $2",
+        )
+        .bind(user_id)
+        .bind(since)
+        .fetch_all(&mut *self.db.conn().await?)
+        .await?)
+    }
+
+    async fn frozen_days(&self, user_id: Uuid, since: NaiveDate) -> anyhow::Result<Vec<NaiveDate>> {
+        Ok(sqlx::query_scalar(
+            "SELECT used_on FROM streak_freezes
+             WHERE user_id = $1 AND status = 'used' AND used_on >= $2",
+        )
+        .bind(user_id)
+        .bind(since)
+        .fetch_all(&mut *self.db.conn().await?)
+        .await?)
+    }
+
+    async fn local_today(&self, user_id: Uuid) -> anyhow::Result<NaiveDate> {
+        let today: Option<NaiveDate> = sqlx::query_scalar(
+            "SELECT (now() AT TIME ZONE timezone)::date FROM users WHERE id = $1",
+        )
+        .bind(user_id)
+        .fetch_optional(&mut *self.db.conn().await?)
         .await?;
-        Ok(rows.into_iter().map(|r| r.user_id).collect())
+        Ok(today.unwrap_or_else(|| chrono::Utc::now().date_naive()))
     }
 }

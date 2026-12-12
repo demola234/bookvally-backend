@@ -12,16 +12,26 @@ pub struct Achievement {
     pub threshold: Option<i32>,
 }
 
+/// One catalog achievement with the user's progress (0 if not started).
+#[derive(Debug, Clone)]
 pub struct UserAchievement {
-    pub id: Uuid,
-    pub user_id: Uuid,
     pub achievement_id: Uuid,
+    pub code: String,
+    pub name: String,
+    pub description: Option<String>,
+    pub icon: Option<String>,
+    pub category: String,
+    pub tier: i16,
+    /// Progress needed to unlock.
+    pub threshold: i32,
     pub progress: i32,
     pub unlocked_at: Option<DateTime<Utc>>,
     pub is_pinned: bool,
-    // Joined fields
-    pub code: Option<String>,
-    pub name: Option<String>,
-    pub icon: Option<String>,
-    pub category: Option<String>,
+}
+
+/// An achievement unlocked by a progress refresh.
+#[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
+pub struct UnlockedAchievement {
+    pub code: String,
+    pub name: String,
 }

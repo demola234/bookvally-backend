@@ -16,19 +16,28 @@ pub struct GameStateResponse {
 
 impl From<GameState> for GameStateResponse {
     fn from(g: GameState) -> Self {
-        Self { user_id: g.user_id, xp_total: g.xp_total, level: g.level, gems: g.gems }
+        Self {
+            user_id: g.user_id,
+            xp_total: g.xp_total,
+            level: g.level,
+            gems: g.gems,
+        }
     }
 }
 
 #[derive(Debug, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct UserAchievementResponse {
-    pub id: Uuid,
     pub achievement_id: Uuid,
-    pub code: Option<String>,
-    pub name: Option<String>,
+    pub code: String,
+    pub name: String,
+    pub description: Option<String>,
     pub icon: Option<String>,
-    pub category: Option<String>,
+    pub category: String,
+    pub tier: i16,
+    /// Progress needed to unlock; show `progress / threshold`.
+    pub threshold: i32,
+    /// 0 for achievements not started.
     pub progress: i32,
     pub unlocked_at: Option<DateTime<Utc>>,
     pub is_pinned: bool,
@@ -37,12 +46,14 @@ pub struct UserAchievementResponse {
 impl From<UserAchievement> for UserAchievementResponse {
     fn from(a: UserAchievement) -> Self {
         Self {
-            id: a.id,
             achievement_id: a.achievement_id,
             code: a.code,
             name: a.name,
+            description: a.description,
             icon: a.icon,
             category: a.category,
+            tier: a.tier,
+            threshold: a.threshold,
             progress: a.progress,
             unlocked_at: a.unlocked_at,
             is_pinned: a.is_pinned,

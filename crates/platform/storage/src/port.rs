@@ -14,8 +14,20 @@ pub trait StorageService: Send + Sync {
         content_type: &str,
         ttl_secs: u32,
     ) -> Result<PresignedUpload, StorageError>;
+    /// A presigned PUT that only accepts exactly `content_length` bytes.
+    async fn presign_upload_sized(
+        &self,
+        key: &str,
+        content_type: &str,
+        content_length: i64,
+        ttl_secs: u32,
+    ) -> Result<PresignedUpload, StorageError>;
+    /// Size of the object at `key`, or `None` if there isn't one.
+    async fn object_size(&self, key: &str) -> Result<Option<i64>, StorageError>;
     async fn download(&self, key: &str) -> Result<Vec<u8>, StorageError>;
     async fn delete(&self, key: &str) -> Result<(), StorageError>;
+    /// The public URL an object at `key` is served from.
+    fn public_url(&self, key: &str) -> String;
 }
 
 #[derive(Debug, Clone)]

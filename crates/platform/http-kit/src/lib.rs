@@ -5,8 +5,8 @@ pub mod router;
 
 pub use error::HttpError;
 pub use middleware::{
-    auth_rate_limit_config, global_rate_limit_config, request_id_layer, trace_layer,
-    RateLimitConfig,
+    auth_rate_limit_config, json_errors, request_id_layer, trace_layer, ClientIpKeyExtractor,
+    ClientIpSource, RateLimitConfig,
 };
 pub use response::{ApiResponse, ErrorDetail, ErrorResponse};
 pub use router::v1;
