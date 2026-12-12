@@ -31,7 +31,8 @@ use crate::upload::{upload_image, UploadImageRequest, UploadResponse, UploadStat
         (name = "gamification", description = "XP, achievements, leagues"),
         (name = "plans",        description = "Reading plans, groups, progress"),
         (name = "discover",     description = "Search, trending, friends reading now"),
-        (name = "social",       description = "Friends, invites, notifications, push"),
+        (name = "social",       description = "Friends and invites"),
+        (name = "notifications", description = "In-app inbox, badges, notification preferences, quiet hours"),
         (name = "stats",        description = "Dashboard and analytics projections"),
         (name = "profile",      description = "Profile, settings, reminders"),
         (name = "upload",       description = "Central image upload with blurhash"),
@@ -59,6 +60,7 @@ pub fn build_openapi_spec() -> serde_json::Value {
     openapi.merge(feat_plans::http::PlansApiDoc::openapi());
     openapi.merge(feat_discover::http::DiscoverApiDoc::openapi());
     openapi.merge(feat_social::http::SocialApiDoc::openapi());
+    openapi.merge(feat_notifications::http::NotificationsApiDoc::openapi());
     openapi.merge(feat_stats::http::StatsApiDoc::openapi());
     openapi.merge(feat_streaks::http::StreaksApiDoc::openapi());
     openapi.merge(feat_gamification::http::GamificationApiDoc::openapi());
@@ -127,10 +129,12 @@ pub fn all_routes(container: Arc<Container>) -> axum::Router {
         container.redis.clone(),
     );
 
-    let social_state = feat_social::wiring::SocialState::new(
+    let social_state =
+        feat_social::wiring::SocialState::new(container.db.clone(), container.jwt.clone());
+
+    let notifications_state = feat_notifications::wiring::NotificationsState::new(
         container.db.clone(),
         container.jwt.clone(),
-        container.push.clone(),
     );
 
     let stats_state = feat_stats::wiring::StatsState::new(
@@ -229,6 +233,7 @@ pub fn all_routes(container: Arc<Container>) -> axum::Router {
         .merge(feat_plans::http::routes::routes().with_state(plans_state))
         .merge(feat_discover::http::routes::routes().with_state(discover_state))
         .merge(feat_social::http::routes::routes().with_state(social_state))
+        .merge(feat_notifications::http::routes::routes().with_state(notifications_state))
         .merge(feat_stats::http::routes::routes().with_state(stats_state))
         .merge(feat_streaks::http::routes::routes().with_state(streaks_state))
         .merge(feat_gamification::http::routes::routes().with_state(gamification_state))

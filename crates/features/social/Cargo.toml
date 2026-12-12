@@ -23,4 +23,3 @@ tokio       = { workspace = true }
 cache       = { workspace = true }
 anyhow      = { workspace = true }
 utoipa      = { workspace = true }
-fcm-service = { workspace = true }

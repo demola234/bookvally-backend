@@ -381,6 +381,76 @@
         ],
         "type": "object"
       },
+      "Category": {
+        "description": "The unit users turn notifications on and off by.",
+        "enum": [
+          "social",
+          "reminders",
+          "achievements",
+          "library"
+        ],
+        "type": "string"
+      },
+      "CategoryPreferenceResponse": {
+        "properties": {
+          "category": {
+            "description": "The unit users turn notifications on and off by.",
+            "enum": [
+              "social",
+              "reminders",
+              "achievements",
+              "library"
+            ],
+            "type": "string"
+          },
+          "inApp": {
+            "description": "Shown in the inbox.",
+            "type": "boolean"
+          },
+          "push": {
+            "description": "Sent as a push to the user's devices.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "category",
+          "inApp",
+          "push"
+        ],
+        "type": "object"
+      },
+      "CategoryPreferenceUpdate": {
+        "properties": {
+          "category": {
+            "description": "The unit users turn notifications on and off by.",
+            "enum": [
+              "social",
+              "reminders",
+              "achievements",
+              "library"
+            ],
+            "type": "string"
+          },
+          "inApp": {
+            "description": "Omit to leave unchanged.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "push": {
+            "description": "Omit to leave unchanged.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "category"
+        ],
+        "type": "object"
+      },
       "CreateBookmarkRequest": {
         "properties": {
           "label": {
@@ -1361,20 +1431,72 @@
         ],
         "type": "object"
       },
+      "NotificationPageResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/NotificationResponse"
+            },
+            "type": "array"
+          },
+          "nextCursor": {
+            "description": "Pass as `cursor` for the next (older) page; null on the last page.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
       "NotificationResponse": {
         "properties": {
+          "actorCount": {
+            "description": "`actorIds.length`, for \"and N others\".",
+            "minimum": 0,
+            "type": "integer"
+          },
           "actorId": {
+            "description": "The most recent actor.",
             "format": "uuid",
             "type": [
               "string",
               "null"
             ]
           },
+          "actorIds": {
+            "description": "Everyone who triggered it, newest first. Several when grouped, e.g.\n\"Ada and 2 others finished Dune\".",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": "array"
+          },
           "bookId": {
             "format": "uuid",
             "type": [
               "string",
               "null"
+            ]
+          },
+          "category": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "description": "The unit users turn notifications on and off by.",
+                "enum": [
+                  "social",
+                  "reminders",
+                  "achievements",
+                  "library"
+                ],
+                "type": "string"
+              }
             ]
           },
           "createdAt": {
@@ -1386,6 +1508,7 @@
             "type": "string"
           },
           "kind": {
+            "description": "e.g. `friend_request`, `achievement_unlocked`; decides `payload`'s shape.",
             "type": "string"
           },
           "payload": {
@@ -1401,11 +1524,21 @@
               "string",
               "null"
             ]
+          },
+          "seenAt": {
+            "description": "Set once the inbox was opened with this notification in it (badge cleared).",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
           "id",
           "kind",
+          "actorIds",
+          "actorCount",
           "payload",
           "createdAt"
         ],
@@ -1581,6 +1714,32 @@
         ],
         "type": "object"
       },
+      "PreferencesResponse": {
+        "properties": {
+          "categories": {
+            "description": "Every category, defaults included.",
+            "items": {
+              "$ref": "#/components/schemas/CategoryPreferenceResponse"
+            },
+            "type": "array"
+          },
+          "quietHours": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/QuietHoursDto",
+                "description": "No pushes in this daily window (the user's timezone). Null when unset."
+              }
+            ]
+          }
+        },
+        "required": [
+          "categories"
+        ],
+        "type": "object"
+      },
       "ProfileResponse": {
         "properties": {
           "avatarUrl": {
@@ -1719,6 +1878,25 @@
           "id",
           "bookId",
           "addedAt"
+        ],
+        "type": "object"
+      },
+      "QuietHoursDto": {
+        "properties": {
+          "end": {
+            "description": "Local time `HH:MM`; pushes resume at this time. May be before `start`\n(the window wraps midnight).",
+            "example": "07:00",
+            "type": "string"
+          },
+          "start": {
+            "description": "Local time `HH:MM`; pushes stop at this time.",
+            "example": "22:00",
+            "type": "string"
+          }
+        },
+        "required": [
+          "start",
+          "end"
         ],
         "type": "object"
       },
@@ -2239,6 +2417,25 @@
         ],
         "type": "object"
       },
+      "UnreadCountResponse": {
+        "properties": {
+          "unread": {
+            "description": "Not yet opened.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "unseen": {
+            "description": "Not yet seen in the inbox: use this for the app-icon/bell badge.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "unread",
+          "unseen"
+        ],
+        "type": "object"
+      },
       "UnregisterDeviceRequest": {
         "properties": {
           "pushToken": {
@@ -2357,6 +2554,29 @@
             "type": [
               "string",
               "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "UpdatePreferencesRequest": {
+        "properties": {
+          "categories": {
+            "description": "Only the categories to change.",
+            "items": {
+              "$ref": "#/components/schemas/CategoryPreferenceUpdate"
+            },
+            "type": "array"
+          },
+          "quietHours": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/QuietHoursDto",
+                "description": "Omit to leave unchanged; `null` turns quiet hours off."
+              }
             ]
           }
         },
@@ -6944,6 +7164,574 @@
         ]
       }
     },
+    "/v1/notifications": {
+      "get": {
+        "description": "The inbox, newest first, a page at a time. Pass `nextCursor` back as `cursor` for older entries.",
+        "operationId": "list_notifications",
+        "parameters": [
+          {
+            "description": "Page size, 1–100 (default 20).",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
+          },
+          {
+            "description": "`nextCursor` from the previous page; omit for the newest page.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "description": "Only notifications not yet read.",
+            "in": "query",
+            "name": "unreadOnly",
+            "required": false,
+            "schema": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            }
+          },
+          {
+            "description": "Only this category.",
+            "in": "query",
+            "name": "category",
+            "required": false,
+            "schema": {
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "description": "The unit users turn notifications on and off by.",
+                  "enum": [
+                    "social",
+                    "reminders",
+                    "achievements",
+                    "library"
+                  ],
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiEnvelope"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "properties": {
+                            "items": {
+                              "items": {
+                                "$ref": "#/components/schemas/NotificationResponse"
+                              },
+                              "type": "array"
+                            },
+                            "nextCursor": {
+                              "description": "Pass as `cursor` for the next (older) page; null on the last page.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "items"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "data"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": ""
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid cursor"
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ],
+        "summary": "List notifications",
+        "tags": [
+          "notifications"
+        ]
+      }
+    },
+    "/v1/notifications/preferences": {
+      "get": {
+        "operationId": "get_preferences",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiEnvelope"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "properties": {
+                            "categories": {
+                              "description": "Every category, defaults included.",
+                              "items": {
+                                "$ref": "#/components/schemas/CategoryPreferenceResponse"
+                              },
+                              "type": "array"
+                            },
+                            "quietHours": {
+                              "oneOf": [
+                                {
+                                  "type": "null"
+                                },
+                                {
+                                  "$ref": "#/components/schemas/QuietHoursDto",
+                                  "description": "No pushes in this daily window (the user's timezone). Null when unset."
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "categories"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "data"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": ""
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ],
+        "summary": "Get notification preferences",
+        "tags": [
+          "notifications"
+        ]
+      },
+      "patch": {
+        "description": "Partial update: only the categories and flags sent change. `quietHours: null` turns quiet hours off.",
+        "operationId": "update_preferences",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdatePreferencesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiEnvelope"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "properties": {
+                            "categories": {
+                              "description": "Every category, defaults included.",
+                              "items": {
+                                "$ref": "#/components/schemas/CategoryPreferenceResponse"
+                              },
+                              "type": "array"
+                            },
+                            "quietHours": {
+                              "oneOf": [
+                                {
+                                  "type": "null"
+                                },
+                                {
+                                  "$ref": "#/components/schemas/QuietHoursDto",
+                                  "description": "No pushes in this daily window (the user's timezone). Null when unset."
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "categories"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "data"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": ""
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid quiet hours"
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ],
+        "summary": "Update notification preferences",
+        "tags": [
+          "notifications"
+        ]
+      }
+    },
+    "/v1/notifications/read-all": {
+      "post": {
+        "operationId": "mark_all_read",
+        "parameters": [
+          {
+            "description": "Only notifications created at or before this time (default: now). Pass\nthe newest `createdAt` the user saw, so ones arriving meanwhile stay unread.",
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "format": "date-time",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Marked read"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ],
+        "summary": "Mark all notifications read",
+        "tags": [
+          "notifications"
+        ]
+      }
+    },
+    "/v1/notifications/seen": {
+      "post": {
+        "description": "Call when the inbox is opened: clears the badge without marking anything read.",
+        "operationId": "mark_seen",
+        "parameters": [
+          {
+            "description": "Only notifications created at or before this time (default: now).",
+            "in": "query",
+            "name": "upTo",
+            "required": false,
+            "schema": {
+              "format": "date-time",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Marked seen"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ],
+        "summary": "Mark notifications seen",
+        "tags": [
+          "notifications"
+        ]
+      }
+    },
+    "/v1/notifications/unread-count": {
+      "get": {
+        "description": "Badge counts. `unseen` drops to 0 after `POST /v1/notifications/seen`; `unread` only as items are read.",
+        "operationId": "unread_count",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiEnvelope"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "properties": {
+                            "unread": {
+                              "description": "Not yet opened.",
+                              "format": "int64",
+                              "type": "integer"
+                            },
+                            "unseen": {
+                              "description": "Not yet seen in the inbox: use this for the app-icon/bell badge.",
+                              "format": "int64",
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "unread",
+                            "unseen"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "data"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": ""
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ],
+        "summary": "Unread and unseen counts",
+        "tags": [
+          "notifications"
+        ]
+      }
+    },
+    "/v1/notifications/{id}": {
+      "delete": {
+        "operationId": "delete_notification",
+        "parameters": [
+          {
+            "description": "Notification ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No such notification"
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ],
+        "summary": "Dismiss a notification",
+        "tags": [
+          "notifications"
+        ]
+      }
+    },
+    "/v1/notifications/{id}/read": {
+      "post": {
+        "operationId": "mark_read",
+        "parameters": [
+          {
+            "description": "Notification ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Marked read (also if it already was)"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No such notification"
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ],
+        "summary": "Mark a notification read",
+        "tags": [
+          "notifications"
+        ]
+      }
+    },
     "/v1/plans": {
       "get": {
         "operationId": "list_plans",
@@ -10329,7 +11117,7 @@
     },
     "/v1/social/notifications": {
       "get": {
-        "operationId": "list_notifications",
+        "operationId": "legacy_list_notifications",
         "parameters": [
           {
             "in": "query",
@@ -10357,18 +11145,49 @@
                         "data": {
                           "items": {
                             "properties": {
+                              "actorCount": {
+                                "description": "`actorIds.length`, for \"and N others\".",
+                                "minimum": 0,
+                                "type": "integer"
+                              },
                               "actorId": {
+                                "description": "The most recent actor.",
                                 "format": "uuid",
                                 "type": [
                                   "string",
                                   "null"
                                 ]
                               },
+                              "actorIds": {
+                                "description": "Everyone who triggered it, newest first. Several when grouped, e.g.\n\"Ada and 2 others finished Dune\".",
+                                "items": {
+                                  "format": "uuid",
+                                  "type": "string"
+                                },
+                                "type": "array"
+                              },
                               "bookId": {
                                 "format": "uuid",
                                 "type": [
                                   "string",
                                   "null"
+                                ]
+                              },
+                              "category": {
+                                "oneOf": [
+                                  {
+                                    "type": "null"
+                                  },
+                                  {
+                                    "description": "The unit users turn notifications on and off by.",
+                                    "enum": [
+                                      "social",
+                                      "reminders",
+                                      "achievements",
+                                      "library"
+                                    ],
+                                    "type": "string"
+                                  }
                                 ]
                               },
                               "createdAt": {
@@ -10380,6 +11199,7 @@
                                 "type": "string"
                               },
                               "kind": {
+                                "description": "e.g. `friend_request`, `achievement_unlocked`; decides `payload`'s shape.",
                                 "type": "string"
                               },
                               "payload": {
@@ -10395,11 +11215,21 @@
                                   "string",
                                   "null"
                                 ]
+                              },
+                              "seenAt": {
+                                "description": "Set once the inbox was opened with this notification in it (badge cleared).",
+                                "format": "date-time",
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
                               }
                             },
                             "required": [
                               "id",
                               "kind",
+                              "actorIds",
+                              "actorCount",
                               "payload",
                               "createdAt"
                             ],
@@ -10417,7 +11247,7 @@
                 }
               }
             },
-            "description": "User notifications"
+            "description": "The 50 most recent notifications"
           }
         },
         "security": [
@@ -10425,15 +11255,15 @@
             "bearer_auth": []
           }
         ],
-        "summary": "List notifications",
+        "summary": "List notifications (deprecated: use GET /v1/notifications)",
         "tags": [
-          "social"
+          "notifications"
         ]
       }
     },
     "/v1/social/notifications/read-all": {
       "post": {
-        "operationId": "mark_all_read",
+        "operationId": "legacy_mark_all_read",
         "responses": {
           "204": {
             "description": "All notifications marked as read"
@@ -10444,15 +11274,15 @@
             "bearer_auth": []
           }
         ],
-        "summary": "Mark all notifications as read",
+        "summary": "Mark all notifications as read (deprecated: use POST /v1/notifications/read-all)",
         "tags": [
-          "social"
+          "notifications"
         ]
       }
     },
     "/v1/social/notifications/{id}/read": {
       "post": {
-        "operationId": "mark_read",
+        "operationId": "legacy_mark_read",
         "parameters": [
           {
             "description": "Notification ID",
@@ -10475,9 +11305,9 @@
             "bearer_auth": []
           }
         ],
-        "summary": "Mark notification as read",
+        "summary": "Mark notification as read (deprecated: use POST /v1/notifications/{id}/read)",
         "tags": [
-          "social"
+          "notifications"
         ]
       }
     },
@@ -11781,8 +12611,12 @@
       "name": "discover"
     },
     {
-      "description": "Friends, invites, notifications, push",
+      "description": "Friends and invites",
       "name": "social"
+    },
+    {
+      "description": "In-app inbox, badges, notification preferences, quiet hours",
+      "name": "notifications"
     },
     {
       "description": "Dashboard and analytics projections",

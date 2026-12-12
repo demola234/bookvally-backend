@@ -18,6 +18,7 @@ feat-catalog      = { workspace = true }
 feat-discover     = { workspace = true }
 feat-gamification = { workspace = true }
 feat-library      = { workspace = true }
+feat-notifications = { workspace = true }
 feat-plans        = { workspace = true }
 feat-profile      = { workspace = true }
 feat-reader       = { workspace = true }

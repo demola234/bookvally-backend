@@ -1,22 +1,19 @@
-//! Turns domain events into notifications. Rows are written once per event;
-//! pushes (best-effort) go out after commit, so retries never notify twice.
-
-use std::sync::{Arc, Mutex};
+//! Turns domain events into notifications. Each event is applied once
+//! (`process_once`); the rows and their push commands commit together.
 
 use persistence::{process_once, Db, PgPool};
 use serde_json::json;
-use tracing::{info, warn};
+use tracing::info;
 use uuid::Uuid;
 
-use crate::adapters::repository::PgSocialRepository;
-use crate::application::ports::{PushGateway, SocialRepository};
-use crate::domain::{Notification, PushMessage};
+use crate::application::notify::{notify, NewNotification};
+use crate::domain::NotificationKind as Kind;
 
 /// Name recorded in `processed_events`; must stay stable across releases.
 pub const CONSUMER_NAME: &str = "notifications";
 
 /// Events older than this don't notify, so a fresh consumer group or a
-/// backlog doesn't flood users with stale pushes.
+/// backlog doesn't flood users with stale notifications.
 pub const MAX_EVENT_AGE: chrono::Duration = chrono::Duration::hours(24);
 
 pub fn is_stale(occurred_at: chrono::DateTime<chrono::Utc>) -> bool {
@@ -25,15 +22,7 @@ pub fn is_stale(occurred_at: chrono::DateTime<chrono::Utc>) -> bool {
 
 pub struct NotificationsConsumer {
     pub pool: PgPool,
-    pub push: Arc<dyn PushGateway>,
 }
-
-struct Push {
-    user_id: Uuid,
-    message: PushMessage,
-}
-
-type Outbox = Arc<Mutex<Vec<Push>>>;
 
 impl NotificationsConsumer {
     /// `friend.requested`: tell the recipient.
@@ -43,23 +32,16 @@ impl NotificationsConsumer {
         requester: Uuid,
         addressee: Uuid,
     ) -> anyhow::Result<bool> {
-        self.notify(event_id, |db, out| async move {
+        self.once(event_id, |db| async move {
             let name = display_name(&db, requester).await?;
-            let n = create(
-                &db,
+            let n = NewNotification::new(
                 addressee,
-                "friend_requested",
-                Some(requester),
-                None,
-                None,
-            )
-            .await?;
-            queue(
-                &out,
-                &n,
+                Kind::FriendRequest,
                 "New friend request",
                 format!("{name} wants to be friends"),
-            );
+            )
+            .actor(requester);
+            notify(&db, n).await?;
             Ok(())
         })
         .await
@@ -73,18 +55,8 @@ impl NotificationsConsumer {
         addressee: Uuid,
         via_invite: bool,
     ) -> anyhow::Result<bool> {
-        self.notify(event_id, |db, out| async move {
+        self.once(event_id, |db| async move {
             let name = display_name(&db, addressee).await?;
-            let payload = via_invite.then(|| json!({ "viaInvite": true }));
-            let n = create(
-                &db,
-                requester,
-                "friend_accepted",
-                Some(addressee),
-                None,
-                payload,
-            )
-            .await?;
             let (title, body) = if via_invite {
                 (
                     "Invite accepted",
@@ -96,7 +68,10 @@ impl NotificationsConsumer {
                     format!("{name} accepted your friend request"),
                 )
             };
-            queue(&out, &n, title, body);
+            let n = NewNotification::new(requester, Kind::FriendAccepted, title, body)
+                .actor(addressee)
+                .payload(via_invite.then(|| json!({ "viaInvite": true })));
+            notify(&db, n).await?;
             Ok(())
         })
         .await
@@ -109,7 +84,7 @@ impl NotificationsConsumer {
         user_id: Uuid,
         library_item_id: Uuid,
     ) -> anyhow::Result<bool> {
-        self.notify(event_id, |db, out| async move {
+        self.once(event_id, |db| async move {
             let book: Option<(Uuid, String)> = sqlx::query_as(
                 "SELECT b.id, b.title FROM library_items li JOIN books b ON b.id = li.book_id
                  WHERE li.id = $1 AND li.user_id = $2",
@@ -138,8 +113,20 @@ impl NotificationsConsumer {
 
             let name = display_name(&db, user_id).await?;
             for friend in friends {
-                let n = create(&db, friend, "friend_finished_book", Some(user_id), Some(book_id), None).await?;
-                queue(&out, &n, &format!("{name} finished a book"), format!("{name} just finished {title}"));
+                let n = NewNotification::new(
+                    friend,
+                    Kind::FriendFinishedBook,
+                    format!("{name} finished a book"),
+                    format!("{name} just finished {title}"),
+                )
+                .actor(user_id)
+                .book(book_id)
+                .group(
+                    format!("{}:{book_id}", Kind::FriendFinishedBook.as_str()),
+                    format!("{name} and {{others}} finished a book"),
+                    format!("{name} and {{others}} just finished {title}"),
+                );
+                notify(&db, n).await?;
             }
             Ok(())
         })
@@ -154,23 +141,18 @@ impl NotificationsConsumer {
         code: String,
         name: String,
     ) -> anyhow::Result<bool> {
-        self.notify(event_id, |db, out| async move {
-            let payload = json!({ "achievementCode": code, "achievementName": name });
-            let n = create(
-                &db,
+        self.once(event_id, |db| async move {
+            let body = format!("You earned {name}");
+            let n = NewNotification::new(
                 user_id,
-                "achievement_unlocked",
-                None,
-                None,
-                Some(payload),
-            )
-            .await?;
-            queue(
-                &out,
-                &n,
+                Kind::AchievementUnlocked,
                 "Achievement unlocked",
-                format!("You earned {name}"),
-            );
+                body,
+            )
+            .payload(Some(
+                json!({ "achievementCode": code, "achievementName": name }),
+            ));
+            notify(&db, n).await?;
             Ok(())
         })
         .await
@@ -185,23 +167,16 @@ impl NotificationsConsumer {
         title: String,
         library_item_id: Option<Uuid>,
     ) -> anyhow::Result<bool> {
-        self.notify(event_id, |db, out| async move {
-            let payload = library_item_id.map(|id| json!({ "libraryItemId": id }));
-            let n = create(
-                &db,
+        self.once(event_id, |db| async move {
+            let n = NewNotification::new(
                 user_id,
-                "import_complete",
-                None,
-                Some(book_id),
-                payload,
-            )
-            .await?;
-            queue(
-                &out,
-                &n,
+                Kind::ImportComplete,
                 "Your book is ready",
                 format!("{title} has been imported and is ready to read"),
-            );
+            )
+            .book(book_id)
+            .payload(library_item_id.map(|id| json!({ "libraryItemId": id })));
+            notify(&db, n).await?;
             Ok(())
         })
         .await
@@ -216,78 +191,40 @@ impl NotificationsConsumer {
         rank: i16,
         next_league_name: String,
     ) -> anyhow::Result<bool> {
-        self.notify(event_id, |db, out| async move {
+        self.once(event_id, |db| async move {
             let (kind, title, body) = if promoted {
                 (
-                    "league_promoted",
+                    Kind::LeaguePromoted,
                     "Promoted!",
                     format!("You finished #{rank} and moved up to the {next_league_name} League"),
                 )
             } else {
                 (
-                    "league_demoted",
+                    Kind::LeagueDemoted,
                     "League update",
                     format!("You finished #{rank} and moved to the {next_league_name} League"),
                 )
             };
-            let payload = json!({ "rank": rank, "league": next_league_name });
-            let n = create(&db, user_id, kind, None, None, Some(payload)).await?;
-            queue(&out, &n, title, body);
+            let n = NewNotification::new(user_id, kind, title, body)
+                .payload(Some(json!({ "rank": rank, "league": next_league_name })));
+            notify(&db, n).await?;
             Ok(())
         })
         .await
     }
 
-    /// Writes notifications once per event, then pushes after commit.
-    async fn notify<F, Fut>(&self, event_id: Uuid, write: F) -> anyhow::Result<bool>
+    /// Applies `work` at most once per event.
+    async fn once<F, Fut>(&self, event_id: Uuid, work: F) -> anyhow::Result<bool>
     where
-        F: FnOnce(Db, Outbox) -> Fut,
+        F: FnOnce(Db) -> Fut,
         Fut: std::future::Future<Output = anyhow::Result<()>>,
     {
-        let out: Outbox = Arc::default();
-        let applied = process_once(&self.pool, CONSUMER_NAME, event_id, {
-            let out = out.clone();
-            |db| write(db, out)
-        })
-        .await?;
-
-        let pushes = std::mem::take(&mut *out.lock().expect("push list lock"));
-        for p in pushes {
-            if let Err(e) = self.push.send(p.user_id, &p.message).await {
-                warn!(user_id = %p.user_id, "push failed: {e:#}");
-            }
-        }
+        let applied = process_once(&self.pool, CONSUMER_NAME, event_id, work).await?;
         if applied {
             info!(%event_id, "notifications created");
         }
         Ok(applied)
     }
-}
-
-/// `kind` is a `notification_type` value (`friend_requested` maps to `friend_request`).
-async fn create(
-    db: &Db,
-    user_id: Uuid,
-    kind: &str,
-    actor_id: Option<Uuid>,
-    book_id: Option<Uuid>,
-    payload: Option<serde_json::Value>,
-) -> anyhow::Result<Notification> {
-    let kind = if kind == "friend_requested" {
-        "friend_request"
-    } else {
-        kind
-    };
-    PgSocialRepository::with_db(db.clone())
-        .create_notification(user_id, kind, actor_id, book_id, payload)
-        .await
-}
-
-fn queue(out: &Outbox, n: &Notification, title: &str, body: String) {
-    out.lock().expect("push list lock").push(Push {
-        user_id: n.user_id,
-        message: PushMessage::for_notification(n, title, body),
-    });
 }
 
 async fn display_name(db: &Db, user_id: Uuid) -> anyhow::Result<String> {

@@ -1,6 +1,6 @@
 use auth_kit::JwtAuthExtractor;
 use axum::{
-    extract::{Path, Query, State},
+    extract::{Path, State},
     http::StatusCode,
     routing::{delete, get, post, put},
     Json, Router,
@@ -32,11 +32,7 @@ pub fn routes() -> Router<SocialState> {
         )
         // Invites
         .route("/social/invites", get(list_invites).post(create_invite))
-        .route("/social/invites/{code}/accept", post(accept_invite))
-        // Notifications
-        .route("/social/notifications", get(list_notifications))
-        .route("/social/notifications/read-all", post(mark_all_read))
-        .route("/social/notifications/{id}/read", post(mark_read)))
+        .route("/social/invites/{code}/accept", post(accept_invite)))
 }
 
 #[utoipa::path(
@@ -342,82 +338,4 @@ pub async fn accept_invite(
         invite: InviteResponse::from(invite),
         friendship_id: friendship.map(|f| f.id),
     }))
-}
-
-#[utoipa::path(
-    get,
-    summary = "List notifications",
-    path = "/v1/social/notifications",
-    tag = "social",
-    security(("bearer_auth" = [])),
-    params(NotificationsQuery),
-    responses(
-        (status = 200, description = "User notifications", body = inline(ApiResponse<Vec<NotificationResponse>>)),
-    )
-)]
-pub async fn list_notifications(
-    State(state): State<SocialState>,
-    JwtAuthExtractor(user): JwtAuthExtractor,
-    Query(q): Query<NotificationsQuery>,
-) -> Result<Json<ApiResponse<Vec<NotificationResponse>>>, HttpError> {
-    let user_id = *user.id().as_uuid();
-    let notifs = state
-        .repo
-        .list_notifications(user_id, q.unread_only.unwrap_or(false))
-        .await
-        .map_err(AppError::internal)
-        .map_err(HttpError::from)?;
-    Ok(ApiResponse::ok(
-        notifs.into_iter().map(NotificationResponse::from).collect(),
-    ))
-}
-
-#[utoipa::path(
-    post,
-    summary = "Mark notification as read",
-    path = "/v1/social/notifications/{id}/read",
-    tag = "social",
-    security(("bearer_auth" = [])),
-    params(("id" = Uuid, Path, description = "Notification ID")),
-    responses(
-        (status = 204, description = "Marked as read"),
-    )
-)]
-pub async fn mark_read(
-    State(state): State<SocialState>,
-    JwtAuthExtractor(user): JwtAuthExtractor,
-    Path(notification_id): Path<Uuid>,
-) -> Result<StatusCode, HttpError> {
-    let user_id = *user.id().as_uuid();
-    state
-        .repo
-        .mark_notification_read(notification_id, user_id)
-        .await
-        .map_err(AppError::internal)
-        .map_err(HttpError::from)?;
-    Ok(StatusCode::NO_CONTENT)
-}
-
-#[utoipa::path(
-    post,
-    summary = "Mark all notifications as read",
-    path = "/v1/social/notifications/read-all",
-    tag = "social",
-    security(("bearer_auth" = [])),
-    responses(
-        (status = 204, description = "All notifications marked as read"),
-    )
-)]
-pub async fn mark_all_read(
-    State(state): State<SocialState>,
-    JwtAuthExtractor(user): JwtAuthExtractor,
-) -> Result<StatusCode, HttpError> {
-    let user_id = *user.id().as_uuid();
-    state
-        .repo
-        .mark_all_notifications_read(user_id)
-        .await
-        .map_err(AppError::internal)
-        .map_err(HttpError::from)?;
-    Ok(StatusCode::NO_CONTENT)
 }

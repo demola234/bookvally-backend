@@ -1,24 +1,13 @@
 //! Reminder delivery, against a throwaway database (`sqlx::test`).
 
-use std::sync::Mutex;
+mod common;
 
-use async_trait::async_trait;
-use feat_social::application::ports::PushGateway;
-use feat_social::domain::PushMessage;
-use feat_social::jobs::{claim_due_reminders, send_due_reminders};
+use feat_notifications::jobs::{claim_due_reminders, send_due_reminders};
+use persistence::Db;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-#[derive(Default)]
-struct Recorder(Mutex<Vec<(Uuid, PushMessage)>>);
-
-#[async_trait]
-impl PushGateway for Recorder {
-    async fn send(&self, user_id: Uuid, message: &PushMessage) -> anyhow::Result<()> {
-        self.0.lock().unwrap().push((user_id, message.clone()));
-        Ok(())
-    }
-}
+use common::{queued_pushes, stored};
 
 async fn user(pool: &PgPool, tz: &str) -> Uuid {
     sqlx::query_scalar(
@@ -50,7 +39,7 @@ async fn reminder(pool: &PgPool, user: Uuid, offset_min: i32, days: i16) -> Uuid
 const EVERY_DAY: i16 = 127;
 
 async fn due_ids(pool: &PgPool) -> Vec<Uuid> {
-    claim_due_reminders(pool)
+    claim_due_reminders(&Db::from(pool.clone()))
         .await
         .unwrap()
         .into_iter()
@@ -158,15 +147,24 @@ async fn push_mentions_the_streak_and_carries_the_reminder(pool: PgPool) {
     .execute(&pool)
     .await
     .unwrap();
-    let rec = Recorder::default();
+    assert_eq!(send_due_reminders(&pool).await.unwrap(), 1);
 
-    assert_eq!(send_due_reminders(&pool, &rec).await.unwrap(), 1);
+    let rows = stored(&pool, u).await;
+    assert_eq!(rows.len(), 1, "reminders now land in the inbox");
+    assert_eq!(rows[0].1, "reading_reminder");
 
-    let (to, msg) = rec.0.lock().unwrap()[0].clone();
-    assert_eq!(to, u);
-    assert!(msg.body.contains("12-day streak"), "{}", msg.body);
-    assert_eq!(msg.data["kind"], "reading_reminder");
-    assert_eq!(msg.data["reminderId"], r.to_string());
+    let pushes = queued_pushes(&pool).await;
+    assert_eq!(pushes.len(), 1);
+    let cmd = &pushes[0].payload;
+    assert_eq!(cmd.user_id, u);
+    assert!(
+        cmd.message.body.contains("12-day streak"),
+        "{}",
+        cmd.message.body
+    );
+    assert_eq!(cmd.message.data["kind"], "reading_reminder");
+    assert_eq!(cmd.message.data["reminderId"], r.to_string());
+    assert_eq!(cmd.message.data["notificationId"], rows[0].0.to_string());
 }
 
 #[sqlx::test(migrations = "../../../migrations")]
@@ -182,7 +180,7 @@ async fn concurrent_sweeps_send_once(pool: PgPool) {
     let tasks: Vec<_> = (0..4)
         .map(|_| {
             let pool = pool.clone();
-            tokio::spawn(async move { claim_due_reminders(&pool).await.unwrap().len() })
+            tokio::spawn(async move { claim_due_reminders(&Db::from(pool)).await.unwrap().len() })
         })
         .collect();
     let mut total = 0;
@@ -190,4 +188,25 @@ async fn concurrent_sweeps_send_once(pool: PgPool) {
         total += t.await.unwrap();
     }
     assert_eq!(total, 5);
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+async fn a_reminder_resent_the_same_day_is_not_duplicated(pool: PgPool) {
+    let tz = "UTC";
+    if near_midnight(&pool, tz).await {
+        return;
+    }
+    let u = user(&pool, tz).await;
+    reminder(&pool, u, -5, EVERY_DAY).await;
+    assert_eq!(send_due_reminders(&pool).await.unwrap(), 1);
+
+    // e.g. a reminder edited after it fired, so it's claimable again today.
+    sqlx::query("UPDATE reminders SET last_sent_on = NULL")
+        .execute(&pool)
+        .await
+        .unwrap();
+    send_due_reminders(&pool).await.unwrap();
+
+    assert_eq!(stored(&pool, u).await.len(), 1);
+    assert_eq!(queued_pushes(&pool).await.len(), 1);
 }

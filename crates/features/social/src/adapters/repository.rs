@@ -1,13 +1,11 @@
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use persistence::{Db, PgPool};
-use serde_json::Value;
 use uuid::Uuid;
 
 use crate::application::ports::SocialRepository;
 use crate::domain::{
-    FriendProfile, Friendship, FriendshipStatus, Invite, InviteChannel, Notification, Relationship,
-    UserCard,
+    FriendProfile, Friendship, FriendshipStatus, Invite, InviteChannel, Relationship, UserCard,
 };
 
 #[derive(Clone)]
@@ -103,33 +101,6 @@ impl TryFrom<InviteRow> for Invite {
             created_at: r.created_at,
             accepted_at: r.accepted_at,
         })
-    }
-}
-
-#[derive(sqlx::FromRow)]
-struct NotificationRow {
-    id: Uuid,
-    user_id: Uuid,
-    kind: String,
-    actor_id: Option<Uuid>,
-    book_id: Option<Uuid>,
-    payload: Option<Value>,
-    read_at: Option<DateTime<Utc>>,
-    created_at: DateTime<Utc>,
-}
-
-impl From<NotificationRow> for Notification {
-    fn from(r: NotificationRow) -> Self {
-        Self {
-            id: r.id,
-            user_id: r.user_id,
-            kind: r.kind,
-            actor_id: r.actor_id,
-            book_id: r.book_id,
-            payload: r.payload,
-            read_at: r.read_at,
-            created_at: r.created_at,
-        }
     }
 }
 
@@ -485,78 +456,5 @@ impl SocialRepository for PgSocialRepository {
         rows.into_iter()
             .map(Invite::try_from)
             .collect::<Result<Vec<_>, _>>()
-    }
-
-    async fn list_notifications(
-        &self,
-        user_id: Uuid,
-        unread_only: bool,
-    ) -> anyhow::Result<Vec<Notification>> {
-        let rows = sqlx::query_as!(
-            NotificationRow,
-            r#"
-            SELECT id, user_id, type::text AS "kind!", actor_id, book_id, payload, read_at, created_at
-            FROM notifications
-            WHERE user_id = $1 AND ($2 = false OR read_at IS NULL)
-            ORDER BY created_at DESC
-            LIMIT 50
-            "#,
-            user_id,
-            unread_only,
-        )
-        .fetch_all(&mut *self.db.conn().await?)
-        .await?;
-        Ok(rows.into_iter().map(Notification::from).collect())
-    }
-
-    async fn mark_notification_read(
-        &self,
-        notification_id: Uuid,
-        user_id: Uuid,
-    ) -> anyhow::Result<()> {
-        sqlx::query!(
-            "UPDATE notifications SET read_at = now() WHERE id = $1 AND user_id = $2 AND read_at IS NULL",
-            notification_id,
-            user_id,
-        )
-        .execute(&mut *self.db.conn().await?)
-        .await?;
-        Ok(())
-    }
-
-    async fn mark_all_notifications_read(&self, user_id: Uuid) -> anyhow::Result<()> {
-        sqlx::query!(
-            "UPDATE notifications SET read_at = now() WHERE user_id = $1 AND read_at IS NULL",
-            user_id,
-        )
-        .execute(&mut *self.db.conn().await?)
-        .await?;
-        Ok(())
-    }
-
-    async fn create_notification(
-        &self,
-        user_id: Uuid,
-        kind: &str,
-        actor_id: Option<Uuid>,
-        book_id: Option<Uuid>,
-        payload: Option<Value>,
-    ) -> anyhow::Result<Notification> {
-        let row = sqlx::query_as!(
-            NotificationRow,
-            r#"
-            INSERT INTO notifications (user_id, type, actor_id, book_id, payload)
-            VALUES ($1, $2::text::notification_type, $3, $4, $5)
-            RETURNING id, user_id, type::text AS "kind!", actor_id, book_id, payload, read_at, created_at
-            "#,
-            user_id,
-            kind,
-            actor_id,
-            book_id,
-            payload,
-        )
-        .fetch_one(&mut *self.db.conn().await?)
-        .await?;
-        Ok(Notification::from(row))
     }
 }
