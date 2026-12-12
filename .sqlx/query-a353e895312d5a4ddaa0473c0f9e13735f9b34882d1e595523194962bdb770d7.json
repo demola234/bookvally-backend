@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            UPDATE streaks SET\n                current_length   = $2,\n                longest_length   = $3,\n                started_on       = $4,\n                last_extended_on = $5,\n                freezes_equipped = $6,\n                updated_at       = now()\n            WHERE user_id = $1\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int4",
+        "Int4",
+        "Date",
+        "Date",
+        "Int2"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a353e895312d5a4ddaa0473c0f9e13735f9b34882d1e595523194962bdb770d7"
+}

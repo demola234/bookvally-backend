@@ -1,0 +1,52 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT\n                u.id           AS user_id,\n                u.display_name AS display_name,\n                u.avatar_url   AS avatar_url,\n                f.id           AS friendship_id,\n                f.status::text AS \"status!\",\n                f.created_at   AS created_at\n            FROM friendships f\n            JOIN users u ON u.id = CASE\n                WHEN f.requester_id = $1 THEN f.addressee_id\n                ELSE f.requester_id\n            END\n            WHERE (f.requester_id = $1 OR f.addressee_id = $1)\n              AND f.status = 'accepted'\n            ORDER BY u.display_name\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "user_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "display_name",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 2,
+        "name": "avatar_url",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "friendship_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 4,
+        "name": "status!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 5,
+        "name": "created_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      true,
+      false,
+      null,
+      false
+    ]
+  },
+  "hash": "f4acc0b9f79d778eb257e7ae30e335b5cf9887285efd981cca1a2346e93decba"
+}

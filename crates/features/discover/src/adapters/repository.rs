@@ -6,6 +6,34 @@ use uuid::Uuid;
 use crate::application::ports::DiscoverRepository;
 use crate::domain::{BookSearchResult, FriendReadingNow, TrendingEntry};
 
+/// Distinct holders needed before a book that isn't public domain or the
+/// viewer's own becomes discoverable, so one person's upload stays private.
+pub const MIN_SHARED_HOLDERS: i64 = 3;
+
+/// Which books viewer `$4` may discover (`$5` = [`MIN_SHARED_HOLDERS`]).
+const DISCOVERABLE: &str = r#"(
+    b.is_public_domain
+    OR EXISTS (SELECT 1 FROM library_items li WHERE li.book_id = b.id AND li.user_id = $4)
+    OR EXISTS (SELECT 1 FROM book_files bf WHERE bf.book_id = b.id AND bf.user_id = $4)
+    OR (SELECT count(*) FROM (
+            SELECT user_id FROM library_items WHERE book_id = b.id
+            UNION
+            SELECT user_id FROM book_files WHERE book_id = b.id
+        ) holders) >= $5
+)"#;
+
+/// Escapes LIKE wildcards so user input matches literally.
+fn escape_like(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    for c in input.chars() {
+        if matches!(c, '\\' | '%' | '_') {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out
+}
+
 #[derive(Clone)]
 pub struct PgDiscoverRepository {
     db: PgPool,
@@ -52,24 +80,27 @@ struct FriendRow {
 impl DiscoverRepository for PgDiscoverRepository {
     async fn search_books(
         &self,
+        viewer: Uuid,
         query: &str,
         limit: i64,
         offset: i64,
     ) -> anyhow::Result<Vec<BookSearchResult>> {
-        let pattern = format!("%{}%", query);
-        let rows = sqlx::query_as!(
-            BookRow,
+        let pattern = format!("%{}%", escape_like(query));
+        let rows: Vec<BookRow> = sqlx::query_as(&format!(
             r#"
-            SELECT id, title, author, cover_url, genre, published_year
-            FROM books
-            WHERE title ILIKE $1 OR author ILIKE $1
-            ORDER BY title
+            SELECT b.id, b.title, b.author, b.cover_url, b.genre, b.published_year
+            FROM books b
+            WHERE (b.title ILIKE $1 ESCAPE '\' OR b.author ILIKE $1 ESCAPE '\')
+              AND {DISCOVERABLE}
+            ORDER BY b.title, b.id
             LIMIT $2 OFFSET $3
-            "#,
-            pattern,
-            limit,
-            offset,
-        )
+            "#
+        ))
+        .bind(pattern)
+        .bind(limit)
+        .bind(offset)
+        .bind(viewer)
+        .bind(MIN_SHARED_HOLDERS)
         .fetch_all(&self.db)
         .await?;
 
@@ -91,27 +122,30 @@ impl DiscoverRepository for PgDiscoverRepository {
         window_hours: i64,
         limit: i64,
     ) -> anyhow::Result<Vec<TrendingEntry>> {
-        let rows = sqlx::query_as!(
-            TrendingRow,
+        // Aggregates everyone's reading: require enough distinct readers so no
+        // individual's upload or reading surfaces.
+        let rows: Vec<TrendingRow> = sqlx::query_as(
             r#"
             SELECT
-                b.id           AS book_id,
-                b.title        AS title,
-                b.author       AS author,
-                b.cover_url    AS cover_url,
-                COUNT(DISTINCT rs.user_id) AS "reader_count!: i64",
-                COUNT(rs.id)              AS "session_count!: i64"
+                b.id                       AS book_id,
+                b.title                    AS title,
+                b.author                   AS author,
+                b.cover_url                AS cover_url,
+                COUNT(DISTINCT rs.user_id) AS reader_count,
+                COUNT(rs.id)               AS session_count
             FROM reading_sessions rs
             JOIN library_items li ON li.id = rs.library_item_id
             JOIN books b ON b.id = li.book_id
             WHERE rs.started_at >= NOW() - ($1::bigint * interval '1 hour')
             GROUP BY b.id, b.title, b.author, b.cover_url
-            ORDER BY COUNT(DISTINCT rs.user_id) DESC
+            HAVING COUNT(DISTINCT rs.user_id) >= $3
+            ORDER BY COUNT(DISTINCT rs.user_id) DESC, b.id
             LIMIT $2
             "#,
-            window_hours,
-            limit,
         )
+        .bind(window_hours)
+        .bind(limit)
+        .bind(MIN_SHARED_HOLDERS)
         .fetch_all(&self.db)
         .await?;
 
@@ -148,7 +182,9 @@ impl DiscoverRepository for PgDiscoverRepository {
             JOIN library_items li ON li.id = rs.library_item_id
             JOIN books b          ON b.id  = li.book_id
             JOIN users u          ON u.id  = rs.user_id
-            WHERE rs.user_id IN (
+            LEFT JOIN user_settings us ON us.user_id = rs.user_id
+            WHERE COALESCE(us.activity_sharing, true)
+            AND rs.user_id IN (
                 SELECT CASE
                     WHEN requester_id = $1 THEN addressee_id
                     ELSE requester_id
@@ -178,5 +214,18 @@ impl DiscoverRepository for PgDiscoverRepository {
                 since: r.since,
             })
             .collect())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::escape_like;
+
+    #[test]
+    fn like_wildcards_are_escaped() {
+        assert_eq!(escape_like("dune"), "dune");
+        assert_eq!(escape_like("%"), "\\%");
+        assert_eq!(escape_like("a_b"), "a\\_b");
+        assert_eq!(escape_like("100%\\"), "100\\%\\\\");
     }
 }

@@ -1,7 +1,4 @@
-use std::sync::Arc;
-
 use auth_kit::JwtConfig;
-use messaging::KafkaProducer;
 use persistence::PgPool;
 
 use crate::adapters::repository::PgReaderRepository;
@@ -10,15 +7,16 @@ use crate::adapters::repository::PgReaderRepository;
 pub struct ReaderState {
     pub repo: PgReaderRepository,
     pub jwt: JwtConfig,
-    pub kafka: Arc<KafkaProducer>,
+    /// For request handlers that write and enqueue events in one transaction.
+    pub pool: PgPool,
 }
 
 impl ReaderState {
-    pub fn new(pool: PgPool, jwt: JwtConfig, kafka: Arc<KafkaProducer>) -> Self {
+    pub fn new(pool: PgPool, jwt: JwtConfig) -> Self {
         Self {
-            repo: PgReaderRepository::new(pool),
+            repo: PgReaderRepository::new(pool.clone()),
             jwt,
-            kafka,
+            pool,
         }
     }
 }

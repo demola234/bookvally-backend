@@ -19,12 +19,7 @@ impl IntoResponse for HttpError {
     fn into_response(self) -> Response {
         let e = self.0;
         let (status, code, detail, message) = match &e {
-            AppError::NotFound(m) => (
-                StatusCode::NOT_FOUND,
-                "NOT_FOUND",
-                m.clone(),
-                "Not found",
-            ),
+            AppError::NotFound(m) => (StatusCode::NOT_FOUND, "NOT_FOUND", m.clone(), "Not found"),
             AppError::Unauthorized => (
                 StatusCode::UNAUTHORIZED,
                 "UNAUTHORIZED",
@@ -43,9 +38,15 @@ impl IntoResponse for HttpError {
                 m.clone(),
                 "Unprocessable entity",
             ),
+            AppError::ServiceUnavailable(m) => (
+                StatusCode::SERVICE_UNAVAILABLE,
+                "SERVICE_UNAVAILABLE",
+                m.clone(),
+                "Service unavailable",
+            ),
             AppError::Internal(_) => (
                 StatusCode::INTERNAL_SERVER_ERROR,
-                "SERVER_ERROR",
+                "INTERNAL_SERVER_ERROR",
                 "an unexpected error occurred".to_string(),
                 "Something went wrong",
             ),
@@ -58,13 +59,19 @@ impl IntoResponse for HttpError {
             AppError::Unauthorized | AppError::Forbidden => {
                 tracing::warn!(status = status.as_u16(), code, detail = %detail, "request rejected")
             }
+            AppError::ServiceUnavailable(_) => {
+                tracing::warn!(status = status.as_u16(), code, detail = %detail, "request failed")
+            }
             AppError::NotFound(_) | AppError::UnprocessableEntity(_) => {
                 tracing::info!(status = status.as_u16(), code, detail = %detail, "request failed")
             }
         }
 
         let body = ErrorResponse {
-            error: ErrorDetail { code: code.to_string(), detail },
+            error: ErrorDetail {
+                code: code.to_string(),
+                detail,
+            },
             status: status.as_u16() as i32,
             message: message.to_string(),
         };

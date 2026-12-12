@@ -5,8 +5,6 @@ use uuid::Uuid;
 
 use crate::domain::{FriendProfile, Invite, Notification};
 
-// ── Requests ──────────────────────────────────────────────────────────────────
-
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct AddFriendRequest {
@@ -17,7 +15,7 @@ pub struct AddFriendRequest {
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct RespondFriendRequest {
-    /// "accepted" or "declined"
+    /// "accepted", "declined" or "blocked"
     pub status: String,
 }
 
@@ -33,8 +31,6 @@ pub struct CreateInviteRequest {
 pub struct NotificationsQuery {
     pub unread_only: Option<bool>,
 }
-
-// ── Responses ─────────────────────────────────────────────────────────────────
 
 #[derive(Debug, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -64,6 +60,8 @@ impl From<FriendProfile> for FriendResponse {
 #[serde(rename_all = "camelCase")]
 pub struct InviteResponse {
     pub id: Uuid,
+    /// Who created the invite.
+    pub inviter_id: Uuid,
     pub code: String,
     pub channel: String,
     pub invited_email: Option<String>,
@@ -77,6 +75,7 @@ impl From<Invite> for InviteResponse {
     fn from(i: Invite) -> Self {
         Self {
             id: i.id,
+            inviter_id: i.inviter_id,
             code: i.code,
             channel: i.channel.as_str().to_string(),
             invited_email: i.invited_email,
@@ -115,4 +114,43 @@ impl From<Notification> for NotificationResponse {
             created_at: n.created_at,
         }
     }
+}
+
+/// A user found by handle: enough to show them and send a friend request.
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct UserCardResponse {
+    pub user_id: Uuid,
+    pub handle: String,
+    pub display_name: Option<String>,
+    pub avatar_url: Option<String>,
+    /// `self`, `none`, `outgoing` (you sent a pending request), `incoming`
+    /// (they sent you one) or `friends`.
+    pub relationship: String,
+    /// Set for `outgoing`, `incoming` and `friends`: use it to respond to or
+    /// remove the friendship.
+    pub friendship_id: Option<Uuid>,
+}
+
+impl From<crate::domain::UserCard> for UserCardResponse {
+    fn from(c: crate::domain::UserCard) -> Self {
+        Self {
+            user_id: c.user_id,
+            handle: c.handle,
+            display_name: c.display_name,
+            avatar_url: c.avatar_url,
+            relationship: c.relationship.as_str().to_string(),
+            friendship_id: c.friendship_id,
+        }
+    }
+}
+
+/// The accepted invite, plus the friendship it created with the inviter
+/// (`null` if either user has blocked the other).
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AcceptInviteResponse {
+    #[serde(flatten)]
+    pub invite: InviteResponse,
+    pub friendship_id: Option<Uuid>,
 }

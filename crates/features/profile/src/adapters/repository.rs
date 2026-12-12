@@ -21,9 +21,26 @@ impl PgProfileRepository {
     }
 }
 
+/// Every user has a profile: users without a `user_profiles` row (not yet
+/// created at sign-up) get the column defaults.
+const PROFILE_SELECT: &str = "
+    SELECT u.id AS user_id, u.handle, u.display_name, u.avatar_url,
+           p.bio, p.pronouns, p.location, p.banner_url,
+           COALESCE(p.visibility, 'friends')::text AS visibility,
+           p.favorite_genres, p.reading_since,
+           COALESCE(p.followers_count, 0) AS followers_count,
+           COALESCE(p.friends_count, 0) AS friends_count,
+           COALESCE(p.created_at, u.created_at) AS created_at,
+           GREATEST(p.updated_at, u.updated_at) AS updated_at
+    FROM users u
+    LEFT JOIN user_profiles p ON p.user_id = u.id";
+
 #[derive(sqlx::FromRow)]
 struct ProfileRow {
     user_id: Uuid,
+    handle: String,
+    display_name: Option<String>,
+    avatar_url: Option<String>,
     bio: Option<String>,
     pronouns: Option<String>,
     location: Option<String>,
@@ -41,14 +58,16 @@ impl From<ProfileRow> for Profile {
     fn from(r: ProfileRow) -> Self {
         Self {
             user_id: r.user_id,
+            handle: r.handle,
+            display_name: r.display_name,
+            avatar_url: r.avatar_url,
             bio: r.bio,
             pronouns: r.pronouns,
             location: r.location,
             banner_url: r.banner_url,
-            visibility: match r.visibility.as_str() {
-                "private" => ProfileVisibility::Private,
-                _ => ProfileVisibility::Public,
-            },
+            // Unknown values fail closed.
+            visibility: ProfileVisibility::parse(&r.visibility)
+                .unwrap_or(ProfileVisibility::Private),
             favorite_genres: r.favorite_genres,
             reading_since: r.reading_since,
             followers_count: r.followers_count,
@@ -73,6 +92,7 @@ struct UserSettingsRow {
     daily_goal_minutes: i16,
     activity_sharing: bool,
     contact_matching_opt_in: bool,
+    timezone: String,
     updated_at: DateTime<Utc>,
 }
 
@@ -97,6 +117,7 @@ impl From<UserSettingsRow> for UserSettings {
             daily_goal_minutes: r.daily_goal_minutes,
             activity_sharing: r.activity_sharing,
             contact_matching_opt_in: r.contact_matching_opt_in,
+            timezone: r.timezone,
             updated_at: r.updated_at,
         }
     }
@@ -129,42 +150,27 @@ impl From<ReminderRow> for Reminder {
 #[async_trait]
 impl ProfileRepository for PgProfileRepository {
     async fn find_profile(&self, user_id: Uuid) -> anyhow::Result<Option<Profile>> {
-        let row = sqlx::query_as::<_, ProfileRow>(
-            "SELECT user_id, bio, pronouns, location, banner_url,
-                    visibility::text, favorite_genres, reading_since,
-                    followers_count, friends_count, created_at, updated_at
-             FROM user_profiles
-             WHERE user_id = $1",
-        )
-        .bind(user_id)
-        .fetch_optional(&self.pool)
-        .await?;
-
+        let row = sqlx::query_as::<_, ProfileRow>(&format!("{PROFILE_SELECT} WHERE u.id = $1"))
+            .bind(user_id)
+            .fetch_optional(&self.pool)
+            .await?;
         Ok(row.map(Profile::from))
     }
 
     async fn find_public_profile(&self, handle: &str) -> anyhow::Result<Option<Profile>> {
-        let row = sqlx::query_as::<_, ProfileRow>(
-            "SELECT p.user_id, p.bio, p.pronouns, p.location, p.banner_url,
-                    p.visibility::text, p.favorite_genres, p.reading_since,
-                    p.followers_count, p.friends_count, p.created_at, p.updated_at
-             FROM user_profiles p
-             JOIN users u ON u.id = p.user_id
-             WHERE u.handle = $1
-               AND p.visibility = 'public'::profile_visibility",
-        )
+        let row = sqlx::query_as::<_, ProfileRow>(&format!(
+            "{PROFILE_SELECT}
+             WHERE lower(u.handle) = lower($1) AND u.status = 'active'
+               AND p.visibility = 'public'::profile_visibility"
+        ))
         .bind(handle)
         .fetch_optional(&self.pool)
         .await?;
-
         Ok(row.map(Profile::from))
     }
 
     async fn upsert_profile(&self, profile: &Profile) -> anyhow::Result<()> {
-        let visibility = match profile.visibility {
-            ProfileVisibility::Public => "public",
-            ProfileVisibility::Private => "private",
-        };
+        let visibility = profile.visibility.as_str();
 
         sqlx::query(
             "INSERT INTO user_profiles
@@ -196,19 +202,51 @@ impl ProfileRepository for PgProfileRepository {
     }
 
     async fn find_profile_by_handle(&self, handle: &str) -> anyhow::Result<Option<Profile>> {
-        let row = sqlx::query_as::<_, ProfileRow>(
-            "SELECT p.user_id, p.bio, p.pronouns, p.location, p.banner_url,
-                    p.visibility::text, p.favorite_genres, p.reading_since,
-                    p.followers_count, p.friends_count, p.created_at, p.updated_at
-             FROM user_profiles p
-             JOIN users u ON u.id = p.user_id
-             WHERE u.handle = $1",
-        )
+        let row = sqlx::query_as::<_, ProfileRow>(&format!(
+            "{PROFILE_SELECT} WHERE lower(u.handle) = lower($1) AND u.status = 'active'"
+        ))
         .bind(handle)
         .fetch_optional(&self.pool)
         .await?;
-
         Ok(row.map(Profile::from))
+    }
+
+    async fn create_default_profile(&self, user_id: Uuid) -> anyhow::Result<bool> {
+        let inserted = sqlx::query(
+            "INSERT INTO user_profiles (user_id) SELECT id FROM users WHERE id = $1
+             ON CONFLICT (user_id) DO NOTHING",
+        )
+        .bind(user_id)
+        .execute(&self.pool)
+        .await?
+        .rows_affected();
+        Ok(inserted == 1)
+    }
+
+    async fn update_identity(
+        &self,
+        user_id: Uuid,
+        display_name: Option<&str>,
+        avatar_url: Option<Option<&str>>,
+    ) -> anyhow::Result<()> {
+        sqlx::query(
+            "UPDATE users SET
+                display_name = COALESCE($2, display_name),
+                avatar_url   = CASE WHEN $3 THEN $4 ELSE avatar_url END,
+                updated_at   = now()
+             WHERE id = $1",
+        )
+        .bind(user_id)
+        .bind(display_name)
+        .bind(avatar_url.is_some())
+        .bind(avatar_url.flatten())
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    async fn can_view(&self, viewer: Uuid, owner: Uuid) -> anyhow::Result<bool> {
+        persistence::can_view_user(&persistence::Db::from(self.pool.clone()), viewer, owner).await
     }
 
     async fn delete_profile(&self, user_id: Uuid) -> anyhow::Result<()> {
@@ -224,7 +262,9 @@ impl ProfileRepository for PgProfileRepository {
             "SELECT user_id, app_theme::text, reader_theme::text,
                     reader_font_family, reader_font_size, default_voice_id,
                     default_speed::float4, default_pitch::float4, sleep_timer_minutes,
-                    daily_goal_minutes, activity_sharing, contact_matching_opt_in, updated_at
+                    daily_goal_minutes, activity_sharing, contact_matching_opt_in,
+                    COALESCE((SELECT timezone FROM users WHERE id = user_settings.user_id), 'UTC') AS timezone,
+                    updated_at
              FROM user_settings
              WHERE user_id = $1",
         )
@@ -233,6 +273,18 @@ impl ProfileRepository for PgProfileRepository {
         .await?;
 
         Ok(row.map(UserSettings::from))
+    }
+
+    async fn create_default_settings(&self, user_id: Uuid) -> anyhow::Result<bool> {
+        let result = sqlx::query(
+            "INSERT INTO user_settings (user_id, app_theme, reader_theme)
+             SELECT id, 'light', 'light' FROM users WHERE id = $1
+             ON CONFLICT (user_id) DO NOTHING",
+        )
+        .bind(user_id)
+        .execute(&self.pool)
+        .await?;
+        Ok(result.rows_affected() == 1)
     }
 
     async fn upsert_settings(&self, settings: &UserSettings) -> anyhow::Result<()> {
@@ -280,7 +332,25 @@ impl ProfileRepository for PgProfileRepository {
         .execute(&self.pool)
         .await?;
 
+        sqlx::query(
+            "UPDATE users SET timezone = $2, updated_at = now() WHERE id = $1 AND timezone <> $2",
+        )
+        .bind(settings.user_id)
+        .bind(&settings.timezone)
+        .execute(&self.pool)
+        .await?;
+
         Ok(())
+    }
+
+    async fn is_valid_timezone(&self, name: &str) -> anyhow::Result<bool> {
+        // Same timezone database Postgres uses for the date maths.
+        Ok(
+            sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM pg_timezone_names WHERE name = $1)")
+                .bind(name)
+                .fetch_one(&self.pool)
+                .await?,
+        )
     }
 
     async fn list_reminders(&self, user_id: Uuid) -> anyhow::Result<Vec<Reminder>> {
@@ -318,7 +388,10 @@ impl ProfileRepository for PgProfileRepository {
     async fn update_reminder(&self, reminder: &Reminder) -> anyhow::Result<()> {
         sqlx::query(
             "UPDATE reminders
-             SET time_local = $1, days_of_week = $2, enabled = $3
+             SET time_local = $1, days_of_week = $2, enabled = $3,
+                 -- a new time may fire again today
+                 last_sent_on = CASE WHEN time_local IS DISTINCT FROM $1
+                                     THEN NULL ELSE last_sent_on END
              WHERE id = $4 AND user_id = $5",
         )
         .bind(reminder.time_local)

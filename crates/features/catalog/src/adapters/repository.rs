@@ -1,7 +1,7 @@
 use async_trait::async_trait;
 use chrono::DateTime;
 use chrono::Utc;
-use persistence::PgPool;
+use persistence::{Db, PgPool};
 use uuid::Uuid;
 
 use crate::application::ports::{CatalogRepository, ParsedChunk};
@@ -10,12 +10,17 @@ use crate::domain::book_file::{BookFile, BookFormat, ImportStatus};
 
 #[derive(Clone)]
 pub struct PgCatalogRepository {
-    pool: PgPool,
+    db: Db,
 }
 
 impl PgCatalogRepository {
     pub fn new(pool: PgPool) -> Self {
-        Self { pool }
+        Self { db: pool.into() }
+    }
+
+    /// Repository bound to a handle, e.g. a transaction.
+    pub fn with_db(db: Db) -> Self {
+        Self { db }
     }
 }
 
@@ -68,6 +73,8 @@ struct BookFileRow {
     import_status: String,
     import_progress: Option<i16>,
     imported_at: Option<DateTime<Utc>>,
+    import_error: Option<String>,
+    library_item_id: Option<Uuid>,
     created_at: DateTime<Utc>,
 }
 
@@ -86,6 +93,8 @@ impl From<BookFileRow> for BookFile {
             import_status: ImportStatus::try_from(r.import_status).unwrap_or(ImportStatus::Pending),
             import_progress: r.import_progress,
             imported_at: r.imported_at,
+            import_error: r.import_error,
+            library_item_id: r.library_item_id,
             created_at: r.created_at,
         }
     }
@@ -116,7 +125,7 @@ impl CatalogRepository for PgCatalogRepository {
         .bind(&book.cover_url)
         .bind(book.is_public_domain)
         .bind(&book.metadata_source)
-        .fetch_one(&self.pool)
+        .fetch_one(&mut *self.db.conn().await?)
         .await
         .map_err(|e| anyhow::anyhow!("create_book: {e}"))
     }
@@ -125,21 +134,20 @@ impl CatalogRepository for PgCatalogRepository {
         let row =
             sqlx::query_as::<_, BookRow>(&format!("SELECT {SELECT_COLS} FROM books WHERE id = $1"))
                 .bind(book_id)
-                .fetch_optional(&self.pool)
+                .fetch_optional(&mut *self.db.conn().await?)
                 .await?;
 
         Ok(row.map(Book::from))
     }
 
     async fn list_books(&self, user_id: Uuid) -> anyhow::Result<Vec<Book>> {
-        // scope to books that have at least one file owned by this user
         let rows = sqlx::query_as::<_, BookRow>(&format!(
             "SELECT {SELECT_COLS} FROM books
              WHERE id IN (SELECT DISTINCT book_id FROM book_files WHERE user_id = $1)
              ORDER BY created_at DESC",
         ))
         .bind(user_id)
-        .fetch_all(&self.pool)
+        .fetch_all(&mut *self.db.conn().await?)
         .await?;
 
         Ok(rows.into_iter().map(Book::from).collect())
@@ -164,18 +172,48 @@ impl CatalogRepository for PgCatalogRepository {
         .bind(book.is_public_domain)
         .bind(&book.metadata_source)
         .bind(book.id)
-        .execute(&self.pool)
+        .execute(&mut *self.db.conn().await?)
         .await?;
 
         Ok(())
     }
 
-    async fn delete_book(&self, book_id: &Uuid) -> anyhow::Result<()> {
-        sqlx::query("DELETE FROM books WHERE id = $1")
-            .bind(book_id)
-            .execute(&self.pool)
-            .await?;
-        Ok(())
+    async fn remove_user_copy(
+        &self,
+        book_id: Uuid,
+        user_id: Uuid,
+    ) -> anyhow::Result<Option<Vec<String>>> {
+        // A savepoint if this repository is already inside a transaction.
+        let mut conn = self.db.conn().await?;
+        let mut tx = sqlx::Connection::begin(&mut *conn).await?;
+
+        let removed: Vec<Option<String>> = sqlx::query_scalar(
+            "DELETE FROM book_files WHERE book_id = $1 AND user_id = $2 RETURNING storage_key",
+        )
+        .bind(book_id)
+        .bind(user_id)
+        .fetch_all(&mut *tx)
+        .await?;
+
+        if removed.is_empty() {
+            return Ok(None);
+        }
+
+        // Books can be shared (shelves, plans): only drop the row once
+        // nothing else references it.
+        sqlx::query(
+            "DELETE FROM books b
+             WHERE b.id = $1
+               AND NOT EXISTS (SELECT 1 FROM book_files     WHERE book_id = b.id)
+               AND NOT EXISTS (SELECT 1 FROM library_items  WHERE book_id = b.id)
+               AND NOT EXISTS (SELECT 1 FROM plan_day_items WHERE book_id = b.id)",
+        )
+        .bind(book_id)
+        .execute(&mut *tx)
+        .await?;
+
+        tx.commit().await?;
+        Ok(Some(removed.into_iter().flatten().collect()))
     }
 
     async fn find_book_by_title(&self, title: &str) -> anyhow::Result<Option<Book>> {
@@ -183,7 +221,7 @@ impl CatalogRepository for PgCatalogRepository {
             "SELECT {SELECT_COLS} FROM books WHERE lower(title) = lower($1) LIMIT 1",
         ))
         .bind(title)
-        .fetch_optional(&self.pool)
+        .fetch_optional(&mut *self.db.conn().await?)
         .await?;
 
         Ok(row.map(Book::from))
@@ -194,7 +232,7 @@ impl CatalogRepository for PgCatalogRepository {
             "SELECT {SELECT_COLS} FROM books WHERE lower(author) = lower($1)",
         ))
         .bind(author)
-        .fetch_all(&self.pool)
+        .fetch_all(&mut *self.db.conn().await?)
         .await?;
 
         Ok(rows.into_iter().map(Book::from).collect())
@@ -205,32 +243,25 @@ impl CatalogRepository for PgCatalogRepository {
             "SELECT {SELECT_COLS} FROM books WHERE lower(genre) = lower($1)",
         ))
         .bind(genre)
-        .fetch_all(&self.pool)
+        .fetch_all(&mut *self.db.conn().await?)
         .await?;
 
         Ok(rows.into_iter().map(Book::from).collect())
     }
-
-    // ── BookFile methods ──────────────────────────────────────
 
     async fn create_book_file(&self, file: &BookFile) -> anyhow::Result<Uuid> {
         let format = match file.format {
             BookFormat::Pdf => "pdf",
             BookFormat::Epub => "epub",
         };
-        let status = match file.import_status {
-            ImportStatus::Pending => "pending",
-            ImportStatus::Importing => "importing",
-            ImportStatus::Completed => "completed",
-            ImportStatus::Failed => "failed",
-        };
+        let status = file.import_status.as_str();
 
         sqlx::query_scalar::<_, Uuid>(
             "INSERT INTO book_files (
                 id, user_id, book_id, cloud_connection_id, source,
                 file_name, format, size_bytes, storage_key,
                 import_status, import_progress, imported_at
-            ) VALUES ($1, $2, $3, $4, $5, $6, $7::book_format, $8, $9, $10::import_status, $11, $12)
+            ) VALUES ($1, $2, $3, $4, $5::cloud_provider, $6, $7::book_format, $8, $9, $10::import_status, $11, $12)
             RETURNING id",
         )
         .bind(file.id)
@@ -245,7 +276,7 @@ impl CatalogRepository for PgCatalogRepository {
         .bind(status)
         .bind(file.import_progress)
         .bind(file.imported_at)
-        .fetch_one(&self.pool)
+        .fetch_one(&mut *self.db.conn().await?)
         .await
         .map_err(|e| anyhow::anyhow!("create_book_file: {e}"))
     }
@@ -258,13 +289,13 @@ impl CatalogRepository for PgCatalogRepository {
         let row = sqlx::query_as::<_, BookFileRow>(
             "SELECT id, user_id, book_id, cloud_connection_id, source::text,
                     file_name, format::text, size_bytes, storage_key,
-                    import_status::text, import_progress, imported_at, created_at
+                    import_status::text, import_progress, imported_at, import_error, library_item_id, created_at
              FROM book_files
              WHERE id = $1 AND user_id = $2",
         )
         .bind(file_id)
         .bind(user_id)
-        .fetch_optional(&self.pool)
+        .fetch_optional(&mut *self.db.conn().await?)
         .await?;
 
         Ok(row.map(BookFile::from))
@@ -274,25 +305,20 @@ impl CatalogRepository for PgCatalogRepository {
         let rows = sqlx::query_as::<_, BookFileRow>(
             "SELECT id, user_id, book_id, cloud_connection_id, source::text,
                     file_name, format::text, size_bytes, storage_key,
-                    import_status::text, import_progress, imported_at, created_at
+                    import_status::text, import_progress, imported_at, import_error, library_item_id, created_at
              FROM book_files
              WHERE user_id = $1
              ORDER BY created_at DESC",
         )
         .bind(user_id)
-        .fetch_all(&self.pool)
+        .fetch_all(&mut *self.db.conn().await?)
         .await?;
 
         Ok(rows.into_iter().map(BookFile::from).collect())
     }
 
     async fn update_book_file(&self, file: &BookFile) -> anyhow::Result<()> {
-        let status = match file.import_status {
-            ImportStatus::Pending => "pending",
-            ImportStatus::Importing => "importing",
-            ImportStatus::Completed => "completed",
-            ImportStatus::Failed => "failed",
-        };
+        let status = file.import_status.as_str();
 
         sqlx::query(
             "UPDATE book_files SET
@@ -300,7 +326,10 @@ impl CatalogRepository for PgCatalogRepository {
                 import_status   = $2::import_status,
                 import_progress = $3,
                 imported_at     = $4,
-                storage_key     = $5
+                storage_key     = $5,
+                size_bytes      = $8,
+                import_error    = $9,
+                library_item_id = $10
              WHERE id = $6 AND user_id = $7",
         )
         .bind(file.book_id)
@@ -310,17 +339,33 @@ impl CatalogRepository for PgCatalogRepository {
         .bind(&file.storage_key)
         .bind(file.id)
         .bind(file.user_id)
-        .execute(&self.pool)
+        .bind(file.size_bytes)
+        .bind(&file.import_error)
+        .bind(file.library_item_id)
+        .execute(&mut *self.db.conn().await?)
         .await?;
 
         Ok(())
+    }
+
+    async fn add_to_shelf(&self, user_id: Uuid, book_id: Uuid) -> anyhow::Result<Uuid> {
+        // The existing entry if the book is already on the shelf.
+        Ok(sqlx::query_scalar(
+            "INSERT INTO library_items (user_id, book_id) VALUES ($1, $2)
+             ON CONFLICT (user_id, book_id) DO UPDATE SET user_id = EXCLUDED.user_id
+             RETURNING id",
+        )
+        .bind(user_id)
+        .bind(book_id)
+        .fetch_one(&mut *self.db.conn().await?)
+        .await?)
     }
 
     async fn delete_book_file(&self, file_id: Uuid, user_id: Uuid) -> anyhow::Result<()> {
         sqlx::query("DELETE FROM book_files WHERE id = $1 AND user_id = $2")
             .bind(file_id)
             .bind(user_id)
-            .execute(&self.pool)
+            .execute(&mut *self.db.conn().await?)
             .await?;
         Ok(())
     }
@@ -329,7 +374,7 @@ impl CatalogRepository for PgCatalogRepository {
         // Delete existing chunks first so re-parsing is idempotent.
         sqlx::query("DELETE FROM book_text_chunks WHERE book_file_id = $1")
             .bind(file_id)
-            .execute(&self.pool)
+            .execute(&mut *self.db.conn().await?)
             .await?;
 
         for chunk in chunks {
@@ -342,7 +387,7 @@ impl CatalogRepository for PgCatalogRepository {
             .bind(chunk.sequence)
             .bind(&chunk.text)
             .bind(chunk.char_count)
-            .execute(&self.pool)
+            .execute(&mut *self.db.conn().await?)
             .await?;
         }
 
@@ -371,7 +416,7 @@ impl CatalogRepository for PgCatalogRepository {
             )
             .bind(file_id)
             .bind(ch)
-            .fetch_all(&self.pool)
+            .fetch_all(&mut *self.db.conn().await?)
             .await?
         } else {
             sqlx::query_as::<_, ChunkRow>(
@@ -381,7 +426,7 @@ impl CatalogRepository for PgCatalogRepository {
                  ORDER BY chapter ASC, sequence ASC",
             )
             .bind(file_id)
-            .fetch_all(&self.pool)
+            .fetch_all(&mut *self.db.conn().await?)
             .await?
         };
 
@@ -394,5 +439,150 @@ impl CatalogRepository for PgCatalogRepository {
                 char_count: r.char_count,
             })
             .collect())
+    }
+}
+
+/// A claimed import job: the file plus what the worker needs to process it.
+pub struct ImportJob {
+    pub file: BookFile,
+    pub source_url: Option<String>,
+    /// Including this attempt.
+    pub attempts: i32,
+}
+
+#[derive(sqlx::FromRow)]
+struct ImportJobRow {
+    #[sqlx(flatten)]
+    file: BookFileRow,
+    source_url: Option<String>,
+    import_attempts: i32,
+}
+
+/// A worker that died mid-import loses its claim after this long.
+const IMPORT_LEASE: &str = "15 minutes";
+
+/// Import job queue operations (`book_files` rows in 'pending'/'importing').
+impl PgCatalogRepository {
+    /// Queues an `awaiting_upload` file once its bytes are in storage.
+    /// False if it isn't the user's or isn't awaiting an upload.
+    pub async fn mark_uploaded(
+        &self,
+        file_id: Uuid,
+        user_id: Uuid,
+        size_bytes: i64,
+    ) -> anyhow::Result<bool> {
+        let updated = sqlx::query(
+            "UPDATE book_files SET import_status = 'pending', size_bytes = $3,
+                    import_progress = 50, import_next_attempt_at = now()
+             WHERE id = $1 AND user_id = $2 AND import_status = 'awaiting_upload'",
+        )
+        .bind(file_id)
+        .bind(user_id)
+        .bind(size_bytes)
+        .execute(&mut *self.db.conn().await?)
+        .await?
+        .rows_affected();
+        Ok(updated == 1)
+    }
+
+    /// Records where a queued import downloads from.
+    pub async fn set_import_source(&self, file_id: Uuid, source_url: &str) -> anyhow::Result<()> {
+        sqlx::query("UPDATE book_files SET source_url = $2 WHERE id = $1")
+            .bind(file_id)
+            .bind(source_url)
+            .execute(&mut *self.db.conn().await?)
+            .await?;
+        Ok(())
+    }
+
+    /// Claims the next due import (`SKIP LOCKED`); an 'importing' row whose
+    /// lease expired is reclaimed.
+    pub async fn claim_import_job(&self) -> anyhow::Result<Option<ImportJob>> {
+        let row: Option<ImportJobRow> = sqlx::query_as(&format!(
+            "UPDATE book_files SET
+                import_status     = 'importing',
+                import_attempts   = import_attempts + 1,
+                import_started_at = now(),
+                import_progress   = 0
+             WHERE id = (
+                SELECT id FROM book_files
+                WHERE import_next_attempt_at <= now()
+                  AND (import_status = 'pending'
+                       OR (import_status = 'importing'
+                           AND import_started_at < now() - interval '{IMPORT_LEASE}'))
+                ORDER BY import_next_attempt_at
+                FOR UPDATE SKIP LOCKED
+                LIMIT 1
+             )
+             RETURNING id, user_id, book_id, cloud_connection_id, source::text AS source,
+                       file_name, format::text AS format, size_bytes, storage_key,
+                       import_status::text AS import_status, import_progress, imported_at,
+                       import_error, library_item_id, created_at, source_url, import_attempts"
+        ))
+        .fetch_optional(&mut *self.db.conn().await?)
+        .await?;
+        Ok(row.map(|r| ImportJob {
+            file: BookFile::from(r.file),
+            source_url: r.source_url,
+            attempts: r.import_attempts,
+        }))
+    }
+
+    pub async fn set_import_progress(&self, file_id: Uuid, progress: i16) -> anyhow::Result<()> {
+        sqlx::query("UPDATE book_files SET import_progress = $2 WHERE id = $1")
+            .bind(file_id)
+            .bind(progress)
+            .execute(&mut *self.db.conn().await?)
+            .await?;
+        Ok(())
+    }
+
+    /// Puts a job back in the queue to try again after `retry_in_secs`.
+    pub async fn retry_import_later(
+        &self,
+        file_id: Uuid,
+        error: &str,
+        retry_in_secs: i64,
+    ) -> anyhow::Result<()> {
+        sqlx::query(
+            "UPDATE book_files SET
+                import_status = 'pending',
+                import_error = $2,
+                import_next_attempt_at = now() + make_interval(secs => $3)
+             WHERE id = $1",
+        )
+        .bind(file_id)
+        .bind(error)
+        .bind(retry_in_secs as f64)
+        .execute(&mut *self.db.conn().await?)
+        .await?;
+        Ok(())
+    }
+
+    pub async fn fail_import(&self, file_id: Uuid, error: &str) -> anyhow::Result<()> {
+        sqlx::query(
+            "UPDATE book_files SET import_status = 'failed', import_error = $2 WHERE id = $1",
+        )
+        .bind(file_id)
+        .bind(error)
+        .execute(&mut *self.db.conn().await?)
+        .await?;
+        Ok(())
+    }
+
+    /// Re-queues a failed or completed file; returns whether it was queued.
+    pub async fn requeue_import(&self, file_id: Uuid, user_id: Uuid) -> anyhow::Result<bool> {
+        let n = sqlx::query(
+            "UPDATE book_files SET
+                import_status = 'pending', import_error = NULL, import_attempts = 0,
+                import_progress = 0, import_next_attempt_at = now()
+             WHERE id = $1 AND user_id = $2 AND import_status IN ('failed', 'completed')",
+        )
+        .bind(file_id)
+        .bind(user_id)
+        .execute(&mut *self.db.conn().await?)
+        .await?
+        .rows_affected();
+        Ok(n > 0)
     }
 }

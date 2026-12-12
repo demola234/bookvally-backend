@@ -2,6 +2,9 @@ use crate::application::ports::ProfileRepository;
 use crate::domain::settings::{AppTheme, ReaderTheme, UserSettings};
 use chrono::Utc;
 use kernel::AppError;
+
+pub const MIN_DAILY_GOAL_MINUTES: i16 = 1;
+pub const MAX_DAILY_GOAL_MINUTES: i16 = 720;
 use uuid::Uuid;
 
 pub struct UpdateSettingsInput {
@@ -15,6 +18,7 @@ pub struct UpdateSettingsInput {
     pub daily_goal_minutes: Option<i16>,
     pub activity_sharing: Option<bool>,
     pub contact_matching_opt_in: Option<bool>,
+    pub timezone: Option<String>,
 }
 
 pub struct UpdateSettings<R> {
@@ -56,6 +60,35 @@ impl<R: ProfileRepository> UpdateSettings<R> {
             None => existing.reader_theme,
         };
 
+        // A goal of 0 would let an empty session extend the streak.
+        if let Some(goal) = input.daily_goal_minutes {
+            if !(MIN_DAILY_GOAL_MINUTES..=MAX_DAILY_GOAL_MINUTES).contains(&goal) {
+                return Err(AppError::UnprocessableEntity(format!(
+                    "dailyGoalMinutes must be between {MIN_DAILY_GOAL_MINUTES} and {MAX_DAILY_GOAL_MINUTES}"
+                )));
+            }
+        }
+
+        // Only zones Postgres can convert with (reading days use it).
+        let timezone = match input.timezone {
+            Some(tz) => {
+                let tz = tz.trim().to_string();
+                if tz.len() > 40
+                    || !self
+                        .repository
+                        .is_valid_timezone(&tz)
+                        .await
+                        .map_err(AppError::internal)?
+                {
+                    return Err(AppError::UnprocessableEntity(format!(
+                        "unknown timezone {tz:?}: use an IANA name such as \"Europe/London\""
+                    )));
+                }
+                tz
+            }
+            None => existing.timezone.clone(),
+        };
+
         let updated = UserSettings {
             user_id,
             app_theme,
@@ -73,6 +106,7 @@ impl<R: ProfileRepository> UpdateSettings<R> {
             contact_matching_opt_in: input
                 .contact_matching_opt_in
                 .unwrap_or(existing.contact_matching_opt_in),
+            timezone,
             updated_at: Utc::now(),
         };
 

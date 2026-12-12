@@ -11,5 +11,8 @@ pub struct ReadingSessionLogged {
     pub minutes: f64,
     pub pages_read: i32,
     pub session_mode: String,
+    /// When the reading happened; activity is credited to this time.
+    pub ended_at: DateTime<Utc>,
+    /// When the API recorded the session.
     pub logged_at: DateTime<Utc>,
 }

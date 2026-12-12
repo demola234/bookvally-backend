@@ -5,8 +5,11 @@ use crate::domain::{BookSearchResult, FriendReadingNow, TrendingEntry};
 
 #[async_trait]
 pub trait DiscoverRepository: Send + Sync + 'static {
+    /// Books matching `query` that `viewer` may discover: public domain,
+    /// their own, or held by enough users to be shared catalog entries.
     async fn search_books(
         &self,
+        viewer: Uuid,
         query: &str,
         limit: i64,
         offset: i64,

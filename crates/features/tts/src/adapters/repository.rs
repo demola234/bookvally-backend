@@ -97,8 +97,20 @@ impl TtsRepository for PgTtsRepository {
     async fn get_text_chunks(
         &self,
         book_file_id: Uuid,
+        user_id: Uuid,
         chapter: Option<i32>,
-    ) -> anyhow::Result<Vec<TextChunk>> {
+    ) -> anyhow::Result<Option<Vec<TextChunk>>> {
+        let owned: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM book_files WHERE id = $1 AND user_id = $2)",
+        )
+        .bind(book_file_id)
+        .bind(user_id)
+        .fetch_one(&self.pool)
+        .await?;
+        if !owned {
+            return Ok(None);
+        }
+
         let rows = if let Some(ch) = chapter {
             sqlx::query_as::<_, ChunkRow>(
                 "SELECT chapter, sequence, text, char_count
@@ -122,15 +134,16 @@ impl TtsRepository for PgTtsRepository {
             .await?
         };
 
-        Ok(rows
-            .into_iter()
-            .map(|r| TextChunk {
-                book_file_id,
-                chapter: r.chapter,
-                sequence: r.sequence,
-                text: r.text,
-                char_count: r.char_count,
-            })
-            .collect())
+        Ok(Some(
+            rows.into_iter()
+                .map(|r| TextChunk {
+                    book_file_id,
+                    chapter: r.chapter,
+                    sequence: r.sequence,
+                    text: r.text,
+                    char_count: r.char_count,
+                })
+                .collect(),
+        ))
     }
 }

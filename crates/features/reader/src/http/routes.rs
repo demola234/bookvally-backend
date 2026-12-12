@@ -1,14 +1,14 @@
-use std::sync::Arc;
-
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::{routing::delete, routing::post, Json, Router};
 use uuid::Uuid;
 
 use auth_kit::JwtAuthExtractor;
-use http_kit::{v1, HttpError, ApiResponse, ErrorResponse};
+use http_kit::{v1, ApiResponse, ErrorResponse, HttpError};
 use kernel::AppError;
+use messaging::Outbox;
 
+use crate::adapters::repository::PgReaderRepository;
 use crate::application::add_bookmark::{AddBookmark, AddBookmarkInput};
 use crate::application::create_highlight::{CreateHighlight, CreateHighlightInput};
 use crate::application::end_session::{EndSession, EndSessionInput};
@@ -84,6 +84,7 @@ async fn save_progress(
     request_body = EndSessionRequest,
     responses(
         (status = 201, description = "Session logged", body = inline(ApiResponse<CreatedResponse>)),
+        (status = 200, description = "A retry with a clientSessionId already recorded: the original session id", body = inline(ApiResponse<CreatedResponse>)),
         (status = 401, description = "Unauthorized", body = ErrorResponse, example = json!({ "error": { "code": "UNAUTHORIZED", "detail": "missing or invalid bearer token" }, "status": 401, "message": "Unauthorized" })),
         (status = 404, description = "Library item not found", body = ErrorResponse, example = json!({ "error": { "code": "NOT_FOUND", "detail": "the requested resource was not found" }, "status": 404, "message": "Not found" })),
         (status = 422, description = "Invalid session data", body = ErrorResponse, example = json!({ "error": { "code": "UNPROCESSABLE_ENTITY", "detail": "validation failed: check request body" }, "status": 422, "message": "Unprocessable entity" })),
@@ -95,30 +96,42 @@ async fn end_session(
     JwtAuthExtractor(user): JwtAuthExtractor,
     Path(id): Path<Uuid>,
     Json(body): Json<EndSessionRequest>,
-) -> Result<(StatusCode, Json<CreatedResponse>), HttpError> {
+) -> Result<(StatusCode, Json<ApiResponse<CreatedResponse>>), HttpError> {
     let mode = SessionMode::try_from(body.mode.as_str())
         .map_err(|e| HttpError::from(AppError::UnprocessableEntity(e.to_string())))?;
 
-    let session_id = EndSession {
-        repository: state.repo.clone(),
-        kafka: Arc::clone(&state.kafka),
-    }
-    .execute(
-        id,
-        *user.id().as_uuid(),
-        EndSessionInput {
-            mode,
-            voice_id: body.voice_id,
-            started_at: body.started_at,
-            ended_at: body.ended_at,
-            pages_read: body.pages_read,
-            minutes: body.minutes,
-        },
-    )
+    let input = EndSessionInput {
+        client_session_id: body.client_session_id,
+        mode,
+        voice_id: body.voice_id,
+        started_at: body.started_at,
+        ended_at: body.ended_at,
+        pages_read: body.pages_read,
+        minutes: body.minutes,
+    };
+    // Session row and its reading_session.logged event commit together.
+    let (session_id, created) = persistence::transaction(&state.pool, |db| async move {
+        EndSession {
+            repository: PgReaderRepository::with_db(db.clone()),
+            outbox: Outbox::new(db),
+        }
+        .execute(id, *user.id().as_uuid(), input)
+        .await
+    })
     .await
+    .map_err(|e| HttpError::from(AppError::internal(e)))?
     .map_err(HttpError::from)?;
 
-    Ok((StatusCode::CREATED, Json(CreatedResponse::new(session_id))))
+    // 200 for a retry of a session already recorded.
+    let status = if created {
+        StatusCode::CREATED
+    } else {
+        StatusCode::OK
+    };
+    Ok(ApiResponse::with_status(
+        status,
+        CreatedResponse::new(session_id),
+    ))
 }
 
 #[utoipa::path(
@@ -140,7 +153,7 @@ async fn reader_create_highlight(
     JwtAuthExtractor(user): JwtAuthExtractor,
     Path(id): Path<Uuid>,
     Json(body): Json<CreateHighlightRequest>,
-) -> Result<(StatusCode, Json<CreatedResponse>), HttpError> {
+) -> Result<(StatusCode, Json<ApiResponse<CreatedResponse>>), HttpError> {
     let highlight_id = CreateHighlight {
         repository: state.repo.clone(),
     }
@@ -157,9 +170,9 @@ async fn reader_create_highlight(
     .await
     .map_err(HttpError::from)?;
 
-    Ok((
+    Ok(ApiResponse::with_status(
         StatusCode::CREATED,
-        Json(CreatedResponse::new(highlight_id)),
+        CreatedResponse::new(highlight_id),
     ))
 }
 
@@ -254,7 +267,7 @@ async fn add_bookmark(
     JwtAuthExtractor(user): JwtAuthExtractor,
     Path(id): Path<Uuid>,
     Json(body): Json<AddBookmarkRequest>,
-) -> Result<(StatusCode, Json<CreatedResponse>), HttpError> {
+) -> Result<(StatusCode, Json<ApiResponse<CreatedResponse>>), HttpError> {
     let bookmark_id = AddBookmark {
         repository: state.repo.clone(),
     }
@@ -270,5 +283,8 @@ async fn add_bookmark(
     .await
     .map_err(HttpError::from)?;
 
-    Ok((StatusCode::CREATED, Json(CreatedResponse::new(bookmark_id))))
+    Ok(ApiResponse::with_status(
+        StatusCode::CREATED,
+        CreatedResponse::new(bookmark_id),
+    ))
 }

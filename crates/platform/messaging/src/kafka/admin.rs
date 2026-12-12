@@ -2,12 +2,9 @@ use rdkafka::admin::{AdminClient, AdminOptions, NewTopic, TopicReplication};
 use rdkafka::client::DefaultClientContext;
 use rdkafka::error::RDKafkaErrorCode;
 use rdkafka::ClientConfig;
-use tracing::{info, warn};
+use tracing::{debug, info};
 
-pub async fn create_topics_if_needed(
-    broker: &str,
-    topics: &[&str],
-) -> anyhow::Result<()> {
+pub async fn create_topics_if_needed(broker: &str, topics: &[&str]) -> anyhow::Result<()> {
     let admin_client: AdminClient<DefaultClientContext> = ClientConfig::new()
         .set("bootstrap.servers", broker)
         .create()?;
@@ -26,7 +23,8 @@ pub async fn create_topics_if_needed(
             Ok(topic) => info!("Kafka topic '{}' created", topic),
             Err((topic, error)) => match error {
                 RDKafkaErrorCode::TopicAlreadyExists => {
-                    warn!("Kafka topic '{}' already exists", topic);
+                    // The normal case on every start after the first.
+                    debug!("Kafka topic '{}' already exists", topic);
                 }
                 _ => {
                     anyhow::bail!("Failed to create Kafka topic '{}': {}", topic, error);

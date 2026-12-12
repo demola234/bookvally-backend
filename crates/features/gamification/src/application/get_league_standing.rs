@@ -16,10 +16,7 @@ impl<R: GamificationRepository> GetLeagueStanding<R> {
             .map_err(AppError::internal)
     }
 
-    pub async fn leaderboard(
-        &self,
-        cohort_id: Uuid,
-    ) -> Result<Vec<LeaderboardEntry>, AppError> {
+    pub async fn leaderboard(&self, cohort_id: Uuid) -> Result<Vec<LeaderboardEntry>, AppError> {
         self.repository
             .get_cohort_leaderboard(cohort_id)
             .await

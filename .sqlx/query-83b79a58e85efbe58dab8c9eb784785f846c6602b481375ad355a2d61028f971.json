@@ -1,0 +1,59 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT\n                u.id           AS user_id,\n                u.display_name AS display_name,\n                u.avatar_url   AS avatar_url,\n                b.id           AS book_id,\n                b.title        AS book_title,\n                b.cover_url    AS book_cover_url,\n                rs.started_at  AS since\n            FROM reading_sessions rs\n            JOIN library_items li ON li.id = rs.library_item_id\n            JOIN books b          ON b.id  = li.book_id\n            JOIN users u          ON u.id  = rs.user_id\n            LEFT JOIN user_settings us ON us.user_id = rs.user_id\n            WHERE COALESCE(us.activity_sharing, true)\n            AND rs.user_id IN (\n                SELECT CASE\n                    WHEN requester_id = $1 THEN addressee_id\n                    ELSE requester_id\n                END\n                FROM friendships\n                WHERE (requester_id = $1 OR addressee_id = $1)\n                  AND status = 'accepted'\n            )\n            AND rs.started_at >= NOW() - ($2::bigint * interval '1 minute')\n            ORDER BY rs.started_at DESC\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "user_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "display_name",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 2,
+        "name": "avatar_url",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "book_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 4,
+        "name": "book_title",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 5,
+        "name": "book_cover_url",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 6,
+        "name": "since",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      true,
+      false,
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "83b79a58e85efbe58dab8c9eb784785f846c6602b481375ad355a2d61028f971"
+}

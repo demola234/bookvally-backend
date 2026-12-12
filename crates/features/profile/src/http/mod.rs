@@ -2,8 +2,8 @@ pub mod dto;
 pub mod routes;
 
 use dto::*;
-use routes::*;
 use http_kit::{ErrorDetail, ErrorResponse};
+use routes::*;
 use utoipa::OpenApi;
 
 #[derive(OpenApi)]

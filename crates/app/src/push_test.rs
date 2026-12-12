@@ -6,10 +6,9 @@ use serde::Deserialize;
 
 use auth_kit::{JwtAuthExtractor, JwtConfig};
 use feat_social::application::ports::PushGateway;
+use feat_social::domain::PushMessage;
 use http_kit::{ErrorResponse, HttpError};
 use kernel::AppError;
-
-// ── State ─────────────────────────────────────────────────────────────────────
 
 #[derive(Clone)]
 pub struct PushTestState {
@@ -23,8 +22,6 @@ impl AsRef<JwtConfig> for PushTestState {
     }
 }
 
-// ── Request ───────────────────────────────────────────────────────────────────
-
 #[derive(Deserialize, utoipa::ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct SendTestPushRequest {
@@ -32,12 +29,7 @@ pub struct SendTestPushRequest {
     pub body: String,
 }
 
-// ── Handler ───────────────────────────────────────────────────────────────────
-
-/// Debug-only endpoint to manually trigger a push to the caller's own
-/// registered devices, bypassing the (currently unwired) notification
-/// triggers. Not meant to ship — remove once real notification call sites
-/// (friend request accepted, book finished, etc.) exist.
+/// Development-only: sends a push to the caller's own devices (e.g. to check FCM).
 #[utoipa::path(
     post,
     summary = "[debug] Send test push to my devices",
@@ -57,7 +49,14 @@ pub async fn send_test_push(
 ) -> Result<axum::http::StatusCode, HttpError> {
     state
         .push
-        .send(*user.id().as_uuid(), &body.title, &body.body)
+        .send(
+            *user.id().as_uuid(),
+            &PushMessage {
+                title: body.title,
+                body: body.body,
+                data: [("kind".to_string(), "test".to_string())].into(),
+            },
+        )
         .await
         .map_err(AppError::internal)
         .map_err(HttpError::from)?;

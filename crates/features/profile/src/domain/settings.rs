@@ -2,28 +2,18 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, Default)]
 pub enum AppTheme {
+    #[default]
     Light,
     Dark,
 }
 
-impl Default for AppTheme {
-    fn default() -> Self {
-        Self::Light
-    }
-}
-
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, Default)]
 pub enum ReaderTheme {
+    #[default]
     Light,
     Dark,
-}
-
-impl Default for ReaderTheme {
-    fn default() -> Self {
-        Self::Light
-    }
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -40,6 +30,8 @@ pub struct UserSettings {
     pub daily_goal_minutes: i16,
     pub activity_sharing: bool,
     pub contact_matching_opt_in: bool,
+    /// IANA timezone (stored on `users`); reading days are counted in it.
+    pub timezone: String,
     pub updated_at: DateTime<Utc>,
 }
 
@@ -58,6 +50,7 @@ impl UserSettings {
             daily_goal_minutes: 15,
             activity_sharing: true,
             contact_matching_opt_in: false,
+            timezone: "UTC".to_string(),
             updated_at: Utc::now(),
         }
     }

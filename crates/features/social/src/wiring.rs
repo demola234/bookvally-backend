@@ -1,32 +1,27 @@
 use std::sync::Arc;
 
 use auth_kit::JwtConfig;
-use messaging::KafkaProducer;
 use persistence::PgPool;
 
-use crate::application::ports::PushGateway;
 use crate::adapters::repository::PgSocialRepository;
+use crate::application::ports::PushGateway;
 
 #[derive(Clone)]
 pub struct SocialState {
     pub repo: PgSocialRepository,
     pub push: Arc<dyn PushGateway>,
     pub jwt: JwtConfig,
-    pub kafka: Arc<KafkaProducer>,
+    /// For request handlers that write and enqueue events in one transaction.
+    pub pool: PgPool,
 }
 
 impl SocialState {
-    pub fn new(
-        db: PgPool,
-        jwt: JwtConfig,
-        kafka: Arc<KafkaProducer>,
-        push: Arc<dyn PushGateway>,
-    ) -> Self {
+    pub fn new(db: PgPool, jwt: JwtConfig, push: Arc<dyn PushGateway>) -> Self {
         Self {
-            repo: PgSocialRepository::new(db),
+            repo: PgSocialRepository::new(db.clone()),
             push,
             jwt,
-            kafka,
+            pool: db,
         }
     }
 }

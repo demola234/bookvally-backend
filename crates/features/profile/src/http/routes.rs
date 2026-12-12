@@ -7,7 +7,7 @@ use axum::{
 };
 use cache::cache::{del, get_json, set_json};
 use chrono::NaiveTime;
-use http_kit::{v1, HttpError, ApiResponse, ErrorResponse};
+use http_kit::{v1, ApiResponse, ErrorResponse, HttpError};
 use kernel::AppError;
 use uuid::Uuid;
 
@@ -57,10 +57,12 @@ pub async fn get_profile(
     if let Ok(Some(cached)) = get_json::<Profile>(&mut redis, &key).await {
         return Ok(ApiResponse::ok(ProfileResponse::from(cached)));
     }
-    let profile = GetProfile { repository: state.repo }
-        .execute(user_id)
-        .await
-        .map_err(HttpError::from)?;
+    let profile = GetProfile {
+        repository: state.repo,
+    }
+    .execute(user_id)
+    .await
+    .map_err(HttpError::from)?;
     let _ = set_json(&mut redis, &key, &profile, 300).await;
     Ok(ApiResponse::ok(ProfileResponse::from(profile)))
 }
@@ -76,37 +78,46 @@ pub async fn update_profile(
     Json(body): Json<UpdateProfileRequest>,
 ) -> Result<Json<ApiResponse<ProfileResponse>>, HttpError> {
     let user_id = *user.id().as_uuid();
-    let profile = UpdateProfile { repository: state.repo }
-        .execute(
-            user_id,
-            UpdateProfileInput {
-                bio: body.bio,
-                pronouns: body.pronouns,
-                location: body.location,
-                banner_url: body.banner_url,
-                visibility: body.visibility,
-                favorite_genres: body.favorite_genres,
-                reading_since: body.reading_since,
-            },
-        )
-        .await
-        .map_err(HttpError::from)?;
+    let profile = UpdateProfile {
+        repository: state.repo,
+        avatar_base: state.avatar_base,
+    }
+    .execute(
+        user_id,
+        UpdateProfileInput {
+            display_name: body.display_name,
+            avatar_url: body.avatar_url,
+            bio: body.bio,
+            pronouns: body.pronouns,
+            location: body.location,
+            banner_url: body.banner_url,
+            visibility: body.visibility,
+            favorite_genres: body.favorite_genres,
+            reading_since: body.reading_since,
+        },
+    )
+    .await
+    .map_err(HttpError::from)?;
     let _ = del(&mut state.redis.clone(), &format!("profile:{user_id}")).await;
     Ok(ApiResponse::ok(ProfileResponse::from(profile)))
 }
 
-#[utoipa::path(get, summary = "Get user's public profile", path = "/v1/profile/{handle}", tag = "profile",
+#[utoipa::path(get, summary = "Get a user's profile", path = "/v1/profile/{handle}", tag = "profile",
+    description = "Signed out: public profiles only. Signed in: also friends-only profiles of accepted friends, and your own. Hidden profiles return 404 like missing ones. Sending an invalid token returns 401.",
     params(("handle" = String, Path, description = "User handle")),
+    security((), ("bearer_auth" = [])),
     responses((status = 200, body = inline(ApiResponse<ProfileResponse>)), (status = 404, description = "Not found", body = ErrorResponse, example = json!({ "error": { "code": "NOT_FOUND", "detail": "the requested resource was not found" }, "status": 404, "message": "Not found" })))
 )]
 pub async fn get_public_profile(
     State(state): State<ProfileState>,
+    viewer: Option<JwtAuthExtractor>,
     Path(handle): Path<String>,
 ) -> Result<Json<ApiResponse<ProfileResponse>>, HttpError> {
+    let viewer = viewer.map(|JwtAuthExtractor(u)| *u.id().as_uuid());
     let profile = GetPublicProfile {
         repository: state.repo,
     }
-    .execute(handle)
+    .execute(viewer, handle)
     .await
     .map_err(HttpError::from)?;
     Ok(ApiResponse::ok(ProfileResponse::from(profile)))
@@ -156,6 +167,7 @@ pub async fn update_settings(
             daily_goal_minutes: body.daily_goal_minutes,
             activity_sharing: body.activity_sharing,
             contact_matching_opt_in: body.contact_matching_opt_in,
+            timezone: body.timezone,
         },
     )
     .await

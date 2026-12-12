@@ -6,7 +6,7 @@ use storage::StorageService;
 use crate::application::ports::{FileParser, ParsedBook, ParsedChunk};
 use crate::domain::book_file::BookFormat;
 
-// Target chunk size in characters stays within ElevenLabs
+/// Target TTS chunk size in characters.
 const CHUNK_TARGET_CHARS: usize = 900;
 
 pub struct BookFileParser {
@@ -22,14 +22,16 @@ impl FileParser for BookFileParser {
             .await
             .map_err(|e| anyhow::anyhow!("download failed: {e}"))?;
 
-        match format {
+        // CPU-bound: keep it off the async runtime's threads.
+        tokio::task::spawn_blocking(move || match format {
             BookFormat::Epub => parse_epub(bytes),
             BookFormat::Pdf => parse_pdf(bytes),
-        }
+        })
+        .await
+        .map_err(|e| anyhow::anyhow!("parser task failed: {e}"))?
     }
 }
 
-// PDF
 fn parse_pdf(bytes: Vec<u8>) -> anyhow::Result<ParsedBook> {
     let doc =
         lopdf::Document::load_mem(&bytes).map_err(|e| anyhow::anyhow!("pdf parse error: {e}"))?;
@@ -37,8 +39,7 @@ fn parse_pdf(bytes: Vec<u8>) -> anyhow::Result<ParsedBook> {
     let page_count = doc.get_pages().len() as i32;
     let (title, author) = extract_pdf_metadata(&doc);
 
-    // Extract text page-by-page then normalize and chunk.
-    // PDFs have no reliable chapter structure so everything is chapter 0.
+    // PDFs have no reliable chapter structure, so everything is chapter 0.
     let page_numbers: Vec<u32> = (1..=page_count as u32).collect();
     let raw_pages = doc.extract_text_chunks(&page_numbers);
 
@@ -86,8 +87,6 @@ fn extract_pdf_metadata(doc: &lopdf::Document) -> (Option<String>, Option<String
     (title, author)
 }
 
-// EPUB
-
 fn parse_epub(bytes: Vec<u8>) -> anyhow::Result<ParsedBook> {
     let cursor = Cursor::new(bytes);
     let mut doc = epub::doc::EpubDoc::from_reader(cursor)
@@ -121,9 +120,7 @@ fn parse_epub(bytes: Vec<u8>) -> anyhow::Result<ParsedBook> {
     })
 }
 
-// HTML stripping
-
-/// Minimal HTML tag stripper — no external deps required.
+/// Minimal HTML tag stripper.
 fn strip_html_tags(html: &str) -> String {
     let mut result = String::with_capacity(html.len());
     let mut in_tag = false;
@@ -150,8 +147,6 @@ fn strip_html_tags(html: &str) -> String {
         .replace("&#160;", " ")
 }
 
-// ── Text normalization ────────────────────────────────────────────────────────
-
 fn normalize_for_tts(raw: &str) -> String {
     // Fix ligatures and smart quotes (common PDF encoding artifacts)
     let text = raw
@@ -160,10 +155,8 @@ fn normalize_for_tts(raw: &str) -> String {
         .replace('\u{FB00}', "ff") // ﬀ
         .replace('\u{FB03}', "ffi") // ﬃ
         .replace('\u{FB04}', "ffl") // ﬄ
-        .replace('\u{2019}', "'") // right single quotation mark
-        .replace('\u{2018}', "'") // left single quotation mark
-        .replace('\u{201C}', "\"") // left double quotation mark
-        .replace('\u{201D}', "\""); // right double quotation mark
+        .replace(['\u{2019}', '\u{2018}'], "'") // left single quotation mark
+        .replace(['\u{201C}', '\u{201D}'], "\""); // right double quotation mark
 
     let text = dehyphenate(&text);
     let text = strip_page_numbers(&text);
@@ -227,8 +220,6 @@ fn collapse_whitespace(text: &str) -> String {
         .collect::<Vec<_>>()
         .join("\n\n")
 }
-
-// ── Chunking ──────────────────────────────────────────────────────────────────
 
 fn split_paragraphs(text: &str) -> Vec<String> {
     text.split("\n\n")

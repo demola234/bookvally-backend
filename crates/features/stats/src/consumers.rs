@@ -1,4 +1,4 @@
-use chrono::{Datelike, NaiveDate, Utc};
+use chrono::{DateTime, Datelike, NaiveDate, Utc};
 use rust_decimal::Decimal;
 use tracing::{info, warn};
 use uuid::Uuid;
@@ -6,33 +6,45 @@ use uuid::Uuid;
 use cache::cache::del;
 use cache::ConnectionManager;
 
+use persistence::{process_once, user_local_date, PgPool};
+
 use crate::adapters::repository::PgStatsRepository;
 use crate::application::ports::StatsRepository;
 
+/// Name recorded in `processed_events`; must stay stable across releases.
+pub const CONSUMER_NAME: &str = "stats";
+
 pub struct StatsEventConsumer {
-    pub repository: PgStatsRepository,
+    pub pool: PgPool,
     pub redis: ConnectionManager,
 }
 
 impl StatsEventConsumer {
-    /// Called for every `reading_session.logged` event.
-    /// Upserts minutes and pages into the weekly and monthly read models,
-    /// then invalidates the user's cached dashboard.
+    /// Adds a session to the weekly and monthly read models, once per event;
+    /// returns `false` for a duplicate.
     pub async fn handle_reading_session_logged(
         &self,
+        event_id: Uuid,
         user_id: Uuid,
+        read_at: DateTime<Utc>,
         minutes: f64,
         pages: i32,
-    ) -> anyhow::Result<()> {
-        let now = Utc::now().date_naive();
-        let week_start = iso_week_start(now);
-        let year = now.year() as i16;
-        let month = now.month() as i16;
+    ) -> anyhow::Result<bool> {
         let minutes_decimal = Decimal::try_from(minutes).unwrap_or(Decimal::ZERO);
 
-        self.repository
-            .record_reading_session(user_id, week_start, year, month, minutes_decimal, pages)
-            .await?;
+        let applied = process_once(&self.pool, CONSUMER_NAME, event_id, |db| async move {
+            // Bucket by the local day the reading happened.
+            let day = user_local_date(&db, user_id, read_at).await?;
+            let week_start = iso_week_start(day);
+            let (year, month) = (day.year() as i16, day.month() as i16);
+            PgStatsRepository::with_db(db)
+                .record_reading_session(user_id, week_start, year, month, minutes_decimal, pages)
+                .await
+        })
+        .await?;
+        if !applied {
+            return Ok(false);
+        }
 
         // Invalidate cached dashboard so the next read reflects the new session.
         let key = format!("stats:dashboard:{user_id}");
@@ -41,7 +53,7 @@ impl StatsEventConsumer {
         }
 
         info!(user_id = %user_id, minutes, pages, "stats read models updated");
-        Ok(())
+        Ok(true)
     }
 }
 

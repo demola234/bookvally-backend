@@ -3,6 +3,7 @@ pub mod error;
 pub mod event;
 pub mod ids;
 pub mod pagination;
+pub mod reading;
 pub mod user;
 
 pub use clock::{Clock, SystemClock};

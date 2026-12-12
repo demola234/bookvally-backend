@@ -39,9 +39,10 @@ services:
     environment:
       KAFKA_NODE_ID: 1
       KAFKA_PROCESS_ROLES: broker,controller
-      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093
-      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://localhost:9092
-      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT
+      # PLAINTEXT: from the host (localhost:9092); INTERNAL: from containers (kafka:29092).
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:9092,INTERNAL://0.0.0.0:29092,CONTROLLER://0.0.0.0:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://localhost:9092,INTERNAL://kafka:29092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,INTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT
       KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
       KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
       KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
@@ -61,6 +62,35 @@ services:
       retries: 10
       start_period: 30s
 
+  # S3-compatible object storage for book files and image uploads.
+  # Console at http://localhost:9001 (bookvally / bookvally-dev-secret).
+  storage:
+    image: rustfs/rustfs:latest
+    restart: unless-stopped
+    environment:
+      RUSTFS_ACCESS_KEY: bookvally
+      RUSTFS_SECRET_KEY: bookvally-dev-secret
+      RUSTFS_CONSOLE_ENABLE: "true"
+    ports:
+      - "9000:9000"   # S3 API
+      - "9001:9001"   # web console
+    volumes:
+      - storage_data:/data
+
+  # One-shot: creates the bucket and makes uploads/ publicly readable.
+  storage-init:
+    image: curlimages/curl:latest
+    restart: "no"
+    entrypoint: ["/bin/sh", "/storage-init.sh"]
+    environment:
+      BUCKET: bookvally
+      STORAGE_ACCESS_KEY: bookvally
+      STORAGE_SECRET_KEY: bookvally-dev-secret
+    volumes:
+      - ./deploy/storage-init.sh:/storage-init.sh:ro
+    depends_on:
+      - storage
+
   # OpenTelemetry Collector
   otel-collector:
     image: otel/opentelemetry-collector-contrib:0.99.0
@@ -75,7 +105,34 @@ services:
     depends_on:
       - postgres
 
+  # API server (opt-in: `docker compose --profile app up -d --build`)
+  api:
+    profiles: ["app"]
+    build: .
+    restart: unless-stopped
+    environment:
+      APP_ENV: development
+      RUST_LOG: info,api=debug
+      APP__DATABASE__URL: postgres://bookvally:bookvally@postgres:5432/bookvally
+      APP__REDIS__URL: redis://redis:6379
+      APP__TELEMETRY__OTLP_ENDPOINT: http://otel-collector:4317
+      # From the gitignored .env (see .env.example); never hardcode it here.
+      APP__AUTH__JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
+    volumes:
+      # kafka.brokers is list-typed and can't be overridden via APP__ env vars.
+      - ./config/development.docker.toml:/app/config/development.toml:ro
+    ports:
+      - "8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+
 volumes:
   postgres_data:
   redis_data:
   kafka_data:
+  storage_data:

@@ -1,6 +1,6 @@
-use serde::{Deserialize, Serialize};
 use chrono::NaiveDate;
 use rust_decimal::Decimal;
+use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -21,6 +21,7 @@ pub struct MonthSummary {
     pub pages: i32,
     pub sessions: i32,
     pub books_finished: i32,
+    pub xp_earned: i32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

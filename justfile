@@ -43,9 +43,18 @@ migrate-revert:
 migrate-info:
     sqlx migrate info --database-url "$DATABASE_URL"
 
-# Prepare sqlx offline query cache (run after changing queries)
+# Prepare sqlx offline query cache (run after changing queries; commit .sqlx/)
 prepare:
     cargo sqlx prepare --workspace -- --all-targets
+
+# Wipe and reseed comprehensive mock data (users, books, library, streaks, plans, ...)
+seed:
+    psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f scripts/seed_dev.sql
+
+# Add a full mock reading history to ONE existing user (e.g. your real logged-in
+# account) without touching anyone else's data. Run `just seed` first.
+seed-user id:
+    psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -v target_user_id="{{ id }}" -f scripts/seed_user.sql
 
 # Drop and recreate the database, then re-run all migrations
 db-reset:
@@ -54,6 +63,14 @@ db-reset:
     just migrate
 
 # development
+
+# Start the API server
+start:
+    cargo run --bin api
+
+# Start the background worker
+start-worker:
+    cargo run --bin worker
 
 # Run the API server with auto-reload (requires cargo-watch)
 dev:
@@ -88,6 +105,15 @@ fmt:
 # Format check (CI)
 fmt-check:
     cargo fmt --all -- --check
+
+# Builds tests against the committed .sqlx cache like CI (needs `just up`);
+# if a query macro fails, run `just prepare` and commit .sqlx/.
+#
+# Run the same checks as CI (fmt, clippy, tests)
+ci:
+    cargo fmt --all -- --check
+    cargo clippy --workspace --all-targets --locked -- -D warnings
+    SQLX_OFFLINE=true cargo test --workspace --all-targets --locked
 
 # setup
 

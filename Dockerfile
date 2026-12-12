@@ -1,15 +1,22 @@
 # build stage
-FROM rust:1.80-alpine AS builder
+FROM rust:1-alpine AS builder
 
-RUN apk add --no-cache musl-dev openssl-dev pkgconfig
+# curl: utoipa-swagger-ui downloads Swagger UI assets at build time.
+# openssl-libs-static: a static musl binary needs OpenSSL's .a archives.
+RUN apk add --no-cache musl-dev openssl-dev openssl-libs-static pkgconfig bash build-base curl
 
 WORKDIR /app
 COPY Cargo.toml Cargo.lock ./
 COPY crates/ crates/
 COPY cmd/ cmd/
+# sqlx::migrate! embeds migrations/ at compile time.
+COPY migrations/ migrations/
+# No database during `docker build`: query macros use the .sqlx/ cache.
+COPY .sqlx/ .sqlx/
+ENV SQLX_OFFLINE=true
 
-# Build release binary
-RUN cargo build --release --bin api
+# Capped parallelism: heavy crates OOM a memory-limited build host otherwise.
+RUN cargo build --release --bin api -j 2
 
 # runtime stage
 FROM alpine:3.20 AS runtime

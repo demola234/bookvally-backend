@@ -1,7 +1,7 @@
 use crate::adapters::PgAuthRepository;
+use crate::application::ports::IdTokenVerifier;
 use auth_kit::JwtConfig;
 use cache::ConnectionManager;
-use messaging::KafkaProducer;
 use persistence::PgPool;
 use std::sync::Arc;
 
@@ -12,7 +12,8 @@ pub struct AuthState {
     pub refresh_ttl_secs: i64,
     pub access_ttl_secs: u64,
     pub redis: ConnectionManager,
-    pub kafka: Arc<KafkaProducer>,
+    pub pool: PgPool,
+    pub verifier: Arc<dyn IdTokenVerifier>,
 }
 
 impl AuthState {
@@ -22,15 +23,16 @@ impl AuthState {
         refresh_ttl_secs: i64,
         access_ttl_secs: u64,
         redis: ConnectionManager,
-        kafka: Arc<KafkaProducer>,
+        verifier: Arc<dyn IdTokenVerifier>,
     ) -> Self {
         Self {
-            repo: PgAuthRepository::new(pool),
+            repo: PgAuthRepository::new(pool.clone()),
+            pool,
             jwt,
             refresh_ttl_secs,
             access_ttl_secs,
             redis,
-            kafka,
+            verifier,
         }
     }
 }

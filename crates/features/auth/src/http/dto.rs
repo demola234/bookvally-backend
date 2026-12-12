@@ -5,21 +5,30 @@ use utoipa::ToSchema;
 #[serde(rename_all = "camelCase")]
 pub struct OAuthLoginRequest {
     pub provider: String,
-    pub provider_account_id: String,
-    pub email: Option<String>,
+    pub id_token: String,
     pub display_name: Option<String>,
 }
 
 #[derive(Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct RefreshRequest {
-    pub access_token: String,
+    #[serde(alias = "accessToken")]
+    pub refresh_token: String,
 }
 
 #[derive(Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct RevokeRequest {
-    pub access_token: String,
+    #[serde(alias = "accessToken")]
+    pub refresh_token: String,
+    /// This device's push token, so it stops receiving notifications.
+    pub push_token: Option<String>,
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct UnregisterDeviceRequest {
+    pub push_token: String,
 }
 
 #[derive(Deserialize, ToSchema)]

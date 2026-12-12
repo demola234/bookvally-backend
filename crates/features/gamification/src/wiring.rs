@@ -10,15 +10,22 @@ use crate::adapters::repository::PgGamificationRepository;
 #[derive(Clone)]
 pub struct GamificationState {
     pub repo: PgGamificationRepository,
+    pub pool: PgPool,
     pub jwt: JwtConfig,
     pub kafka: Arc<KafkaProducer>,
     pub redis: ConnectionManager,
 }
 
 impl GamificationState {
-    pub fn new(db: PgPool, jwt: JwtConfig, kafka: Arc<KafkaProducer>, redis: ConnectionManager) -> Self {
+    pub fn new(
+        db: PgPool,
+        jwt: JwtConfig,
+        kafka: Arc<KafkaProducer>,
+        redis: ConnectionManager,
+    ) -> Self {
         Self {
-            repo: PgGamificationRepository::new(db),
+            repo: PgGamificationRepository::new(db.clone()),
+            pool: db,
             jwt,
             kafka,
             redis,

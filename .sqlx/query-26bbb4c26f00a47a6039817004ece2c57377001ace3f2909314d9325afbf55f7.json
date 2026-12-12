@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            UPDATE streak_freezes SET status = 'used', used_on = $2\n            WHERE id = (\n                SELECT id FROM streak_freezes\n                WHERE user_id = $1 AND status = 'available'\n                ORDER BY acquired_at\n                LIMIT 1\n            )\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Date"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "26bbb4c26f00a47a6039817004ece2c57377001ace3f2909314d9325afbf55f7"
+}

@@ -1,49 +1,30 @@
-use std::sync::Arc;
-
-use chrono::NaiveDate;
-use tracing::{info, warn};
+use uuid::Uuid;
 
 use crate::application::ports::StreakRepository;
+use crate::application::settle::settle_streak;
 
-pub struct RollOverStreaks<R> {
-    pub repository: Arc<R>,
-}
+/// Settles a user whose streak may have missed a local day; returns whether
+/// anything changed. Run in a transaction: the condition is re-checked on the
+/// locked row, so it can't race a session being recorded.
+pub async fn roll_over_user<R: StreakRepository + ?Sized>(
+    repo: &R,
+    user_id: Uuid,
+) -> anyhow::Result<bool> {
+    let mut streak = repo.get_or_create(user_id).await?;
+    let today = repo.local_today(user_id).await?;
 
-impl<R: StreakRepository> RollOverStreaks<R> {
-    /// Process all users who missed yesterday.
-    /// For each: consume a freeze if available, otherwise break the streak.
-    /// Returns the number of users processed.
-    pub async fn execute(&self, yesterday: NaiveDate) -> anyhow::Result<u64> {
-        let user_ids = self.repository.find_streaks_needing_rollover(yesterday).await?;
-        let total = user_ids.len() as u64;
-
-        for user_id in user_ids {
-            if let Err(e) = self.process_one(user_id, yesterday).await {
-                warn!(user_id = %user_id, "rollover failed: {e:#}");
-            }
-        }
-
-        info!(processed = total, date = %yesterday, "streak rollover complete");
-        Ok(total)
+    let Some(yesterday) = today.pred_opt() else {
+        return Ok(false);
+    };
+    if streak.missed_days_through(yesterday).is_empty() {
+        return Ok(false); // read or settled since the sweep selected it
     }
 
-    async fn process_one(
-        &self,
-        user_id: uuid::Uuid,
-        yesterday: NaiveDate,
-    ) -> anyhow::Result<()> {
-        let freezes = self.repository.count_available_freezes(user_id).await?;
-
-        let mut streak = self.repository.get_or_create(user_id).await?;
-
-        if freezes > 0 {
-            self.repository.consume_one_freeze(user_id, yesterday).await?;
-            streak.consume_freeze(yesterday)?;
-        } else {
-            streak.break_streak();
-        }
-
-        self.repository.save_streak(&streak).await?;
-        Ok(())
+    let before = streak.clone();
+    settle_streak(repo, &mut streak, None, today).await?;
+    if streak == before {
+        return Ok(false);
     }
+    repo.save_streak(&streak).await?;
+    Ok(true)
 }

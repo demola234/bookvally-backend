@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            UPDATE daily_activity SET\n                minutes        = $3,\n                pages          = $4,\n                xp_earned      = $5,\n                met_daily_goal = $6,\n                updated_at     = now()\n            WHERE user_id = $1 AND activity_date = $2\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Date",
+        "Numeric",
+        "Int4",
+        "Int4",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7a15f5884bc592536b633b95f874991891618e83c3c275922c97ff531203b5e6"
+}

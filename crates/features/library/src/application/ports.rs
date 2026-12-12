@@ -73,7 +73,19 @@ pub trait LibraryRepository: Send + Sync + Clone {
     async fn update_item(&self, item: &LibraryItem) -> anyhow::Result<()>;
     async fn delete_item(&self, item_id: Uuid, user_id: Uuid) -> anyhow::Result<()>;
 
-    async fn create_session(&self, session: &ReadingSession) -> anyhow::Result<Uuid>;
+    /// Inserts a session, or returns the existing one with the same
+    /// `client_session_id` for this user: `(id, created)`.
+    async fn create_session(
+        &self,
+        session: &ReadingSession,
+        client_session_id: Option<Uuid>,
+    ) -> anyhow::Result<(Uuid, bool)>;
+
+    async fn find_session_by_client_id(
+        &self,
+        user_id: Uuid,
+        client_session_id: Uuid,
+    ) -> anyhow::Result<Option<Uuid>>;
     async fn list_sessions(
         &self,
         library_item_id: Uuid,

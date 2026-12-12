@@ -8,16 +8,12 @@ use crate::domain::{
     ReadingPlan,
 };
 
-// ── Query params ──────────────────────────────────────────────────────────────
-
 #[derive(Debug, Deserialize, IntoParams)]
 #[serde(rename_all = "camelCase")]
 pub struct ListPlansQuery {
     pub category: Option<String>,
     pub official_only: Option<bool>,
 }
-
-// ── Request bodies ────────────────────────────────────────────────────────────
 
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -72,8 +68,6 @@ pub struct CreateGroupRequest {
 pub struct JoinGroupRequest {
     pub invite_code: String,
 }
-
-// ── Response types ────────────────────────────────────────────────────────────
 
 #[derive(Debug, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]

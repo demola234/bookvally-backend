@@ -3,8 +3,6 @@ use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
-// Query params
-
 #[derive(Debug, Deserialize, IntoParams)]
 #[serde(rename_all = "camelCase")]
 pub struct ListVoicesQuery {
@@ -18,7 +16,6 @@ pub struct GetChunksQuery {
     pub chapter: Option<i32>,
 }
 
-// Responses
 #[derive(Debug, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct VoiceResponse {

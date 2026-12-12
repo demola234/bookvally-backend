@@ -1,6 +1,6 @@
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
-use persistence::PgPool;
+use persistence::{Db, PgPool};
 use uuid::Uuid;
 
 use crate::application::ports::{LibraryRepository, Page, Pagination};
@@ -67,7 +67,7 @@ impl From<ReadingSessionRow> for ReadingSession {
             id: r.id,
             user_id: r.user_id,
             library_item_id: r.library_item_id,
-            mode: SessionMode::try_from(r.mode).unwrap_or(SessionMode::Text),
+            mode: SessionMode::from_db_value(&r.mode).unwrap_or(SessionMode::Text),
             voice_id: r.voice_id,
             started_at: r.started_at,
             ended_at: r.ended_at,
@@ -147,12 +147,17 @@ const BOOKMARK_COLS: &str = "id, library_item_id, locator, page, label, created_
 
 #[derive(Clone)]
 pub struct PgLibraryRepository {
-    pool: PgPool,
+    db: Db,
 }
 
 impl PgLibraryRepository {
     pub fn new(pool: PgPool) -> Self {
-        Self { pool }
+        Self { db: pool.into() }
+    }
+
+    /// Repository bound to a handle, e.g. a transaction.
+    pub fn with_db(db: Db) -> Self {
+        Self { db }
     }
 }
 
@@ -174,7 +179,7 @@ impl LibraryRepository for PgLibraryRepository {
         .bind(item.current_page)
         .bind(item.progress_pct)
         .bind(item.added_via.as_str())
-        .fetch_one(&self.pool)
+        .fetch_one(&mut *self.db.conn().await?)
         .await
         .map_err(|e| {
             if let sqlx::Error::Database(ref db) = e {
@@ -192,7 +197,7 @@ impl LibraryRepository for PgLibraryRepository {
         ))
         .bind(item_id)
         .bind(user_id)
-        .fetch_optional(&self.pool)
+        .fetch_optional(&mut *self.db.conn().await?)
         .await?;
 
         Ok(row.map(LibraryItem::from))
@@ -208,7 +213,7 @@ impl LibraryRepository for PgLibraryRepository {
         ))
         .bind(book_id)
         .bind(user_id)
-        .fetch_optional(&self.pool)
+        .fetch_optional(&mut *self.db.conn().await?)
         .await?;
 
         Ok(row.map(LibraryItem::from))
@@ -229,7 +234,7 @@ impl LibraryRepository for PgLibraryRepository {
         )
         .bind(user_id)
         .bind(status_str)
-        .fetch_one(&self.pool)
+        .fetch_one(&mut *self.db.conn().await?)
         .await?;
 
         let rows = sqlx::query_as::<_, LibraryItemRow>(&format!(
@@ -243,7 +248,7 @@ impl LibraryRepository for PgLibraryRepository {
         .bind(status_str)
         .bind(pagination.limit)
         .bind(pagination.offset())
-        .fetch_all(&self.pool)
+        .fetch_all(&mut *self.db.conn().await?)
         .await?;
 
         Ok(Page::new(
@@ -276,7 +281,7 @@ impl LibraryRepository for PgLibraryRepository {
         .bind(item.last_read_at)
         .bind(item.id)
         .bind(item.user_id)
-        .execute(&self.pool)
+        .execute(&mut *self.db.conn().await?)
         .await?;
 
         Ok(())
@@ -286,31 +291,53 @@ impl LibraryRepository for PgLibraryRepository {
         sqlx::query("DELETE FROM library_items WHERE id = $1 AND user_id = $2")
             .bind(item_id)
             .bind(user_id)
-            .execute(&self.pool)
+            .execute(&mut *self.db.conn().await?)
             .await?;
         Ok(())
     }
 
-    async fn create_session(&self, session: &ReadingSession) -> anyhow::Result<Uuid> {
-        sqlx::query_scalar::<_, Uuid>(
+    async fn create_session(
+        &self,
+        session: &ReadingSession,
+        client_session_id: Option<Uuid>,
+    ) -> anyhow::Result<(Uuid, bool)> {
+        let inserted: Option<Uuid> = sqlx::query_scalar(
             "INSERT INTO reading_sessions (
                 id, user_id, library_item_id, mode, voice_id,
-                started_at, ended_at, pages_read, minutes
-             ) VALUES ($1, $2, $3, $4::session_mode, $5, $6, $7, $8, $9)
+                started_at, ended_at, pages_read, minutes, client_session_id
+             ) VALUES ($1, $2, $3, $4::session_mode, $5, $6, $7, $8, $9, $10)
+             ON CONFLICT (user_id, client_session_id) WHERE client_session_id IS NOT NULL
+             DO NOTHING
              RETURNING id",
         )
         .bind(session.id)
         .bind(session.user_id)
         .bind(session.library_item_id)
-        .bind(session.mode.as_str())
+        .bind(session.mode.db_value())
         .bind(session.voice_id)
         .bind(session.started_at)
         .bind(session.ended_at)
         .bind(session.pages_read)
         .bind(session.minutes)
-        .fetch_one(&self.pool)
+        .bind(client_session_id)
+        .fetch_optional(&mut *self.db.conn().await?)
         .await
-        .map_err(|e| anyhow::anyhow!("create_session: {e}"))
+        .map_err(|e| anyhow::anyhow!("create_session: {e}"))?;
+        resolve_insert(self, session.user_id, client_session_id, inserted).await
+    }
+
+    async fn find_session_by_client_id(
+        &self,
+        user_id: Uuid,
+        client_session_id: Uuid,
+    ) -> anyhow::Result<Option<Uuid>> {
+        Ok(sqlx::query_scalar(
+            "SELECT id FROM reading_sessions WHERE user_id = $1 AND client_session_id = $2",
+        )
+        .bind(user_id)
+        .bind(client_session_id)
+        .fetch_optional(&mut *self.db.conn().await?)
+        .await?)
     }
 
     async fn list_sessions(
@@ -326,7 +353,7 @@ impl LibraryRepository for PgLibraryRepository {
         )
         .bind(library_item_id)
         .bind(user_id)
-        .fetch_one(&self.pool)
+        .fetch_one(&mut *self.db.conn().await?)
         .await?;
 
         let rows = sqlx::query_as::<_, ReadingSessionRow>(&format!(
@@ -341,7 +368,7 @@ impl LibraryRepository for PgLibraryRepository {
         .bind(user_id)
         .bind(pagination.limit)
         .bind(pagination.offset())
-        .fetch_all(&self.pool)
+        .fetch_all(&mut *self.db.conn().await?)
         .await?;
 
         Ok(Page::new(
@@ -367,7 +394,7 @@ impl LibraryRepository for PgLibraryRepository {
         .bind(&h.locator_end)
         .bind(&h.selected_text)
         .bind(&h.note)
-        .fetch_one(&self.pool)
+        .fetch_one(&mut *self.db.conn().await?)
         .await
         .map_err(|e| anyhow::anyhow!("create_highlight: {e}"))
     }
@@ -382,7 +409,7 @@ impl LibraryRepository for PgLibraryRepository {
         ))
         .bind(highlight_id)
         .bind(user_id)
-        .fetch_optional(&self.pool)
+        .fetch_optional(&mut *self.db.conn().await?)
         .await?;
 
         Ok(row.map(Highlight::from))
@@ -396,7 +423,7 @@ impl LibraryRepository for PgLibraryRepository {
         let total: i64 =
             sqlx::query_scalar("SELECT COUNT(*) FROM highlights WHERE library_item_id = $1")
                 .bind(library_item_id)
-                .fetch_one(&self.pool)
+                .fetch_one(&mut *self.db.conn().await?)
                 .await?;
 
         let rows = sqlx::query_as::<_, HighlightRow>(&format!(
@@ -408,7 +435,7 @@ impl LibraryRepository for PgLibraryRepository {
         .bind(library_item_id)
         .bind(pagination.limit)
         .bind(pagination.offset())
-        .fetch_all(&self.pool)
+        .fetch_all(&mut *self.db.conn().await?)
         .await?;
 
         Ok(Page::new(
@@ -427,7 +454,7 @@ impl LibraryRepository for PgLibraryRepository {
         .bind(&h.color)
         .bind(h.id)
         .bind(h.user_id)
-        .execute(&self.pool)
+        .execute(&mut *self.db.conn().await?)
         .await?;
         Ok(())
     }
@@ -436,7 +463,7 @@ impl LibraryRepository for PgLibraryRepository {
         sqlx::query("DELETE FROM highlights WHERE id = $1 AND user_id = $2")
             .bind(highlight_id)
             .bind(user_id)
-            .execute(&self.pool)
+            .execute(&mut *self.db.conn().await?)
             .await?;
         Ok(())
     }
@@ -452,7 +479,7 @@ impl LibraryRepository for PgLibraryRepository {
         .bind(&b.locator)
         .bind(b.page)
         .bind(&b.label)
-        .fetch_one(&self.pool)
+        .fetch_one(&mut *self.db.conn().await?)
         .await
         .map_err(|e| anyhow::anyhow!("create_bookmark: {e}"))
     }
@@ -465,7 +492,7 @@ impl LibraryRepository for PgLibraryRepository {
         let total: i64 =
             sqlx::query_scalar("SELECT COUNT(*) FROM bookmarks WHERE library_item_id = $1")
                 .bind(library_item_id)
-                .fetch_one(&self.pool)
+                .fetch_one(&mut *self.db.conn().await?)
                 .await?;
 
         let rows = sqlx::query_as::<_, BookmarkRow>(&format!(
@@ -477,7 +504,7 @@ impl LibraryRepository for PgLibraryRepository {
         .bind(library_item_id)
         .bind(pagination.limit)
         .bind(pagination.offset())
-        .fetch_all(&self.pool)
+        .fetch_all(&mut *self.db.conn().await?)
         .await?;
 
         Ok(Page::new(
@@ -495,8 +522,29 @@ impl LibraryRepository for PgLibraryRepository {
         sqlx::query("DELETE FROM bookmarks WHERE id = $1 AND library_item_id = $2")
             .bind(bookmark_id)
             .bind(library_item_id)
-            .execute(&self.pool)
+            .execute(&mut *self.db.conn().await?)
             .await?;
         Ok(())
     }
+}
+
+/// After `INSERT ... ON CONFLICT DO NOTHING`: `(id, true)` if this call
+/// inserted, else the existing session's id. Looked up in a new statement so
+/// a row committed by a concurrent retry is visible.
+async fn resolve_insert(
+    repo: &PgLibraryRepository,
+    user_id: Uuid,
+    client_session_id: Option<Uuid>,
+    inserted: Option<Uuid>,
+) -> anyhow::Result<(Uuid, bool)> {
+    if let Some(id) = inserted {
+        return Ok((id, true));
+    }
+    let client_id =
+        client_session_id.ok_or_else(|| anyhow::anyhow!("session insert returned no row"))?;
+    let existing = repo
+        .find_session_by_client_id(user_id, client_id)
+        .await?
+        .ok_or_else(|| anyhow::anyhow!("conflicting session not found"))?;
+    Ok((existing, false))
 }

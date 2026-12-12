@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO monthly_reading_summaries (user_id, year, month, minutes, pages, sessions)\n            VALUES ($1, $2, $3, $4, $5, 1)\n            ON CONFLICT (user_id, year, month)\n            DO UPDATE SET\n                minutes  = monthly_reading_summaries.minutes  + EXCLUDED.minutes,\n                pages    = monthly_reading_summaries.pages    + EXCLUDED.pages,\n                sessions = monthly_reading_summaries.sessions + 1,\n                updated_at = now()\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int2",
+        "Int2",
+        "Numeric",
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "be72ecfb4c2f0a22dcea7690b10527201e8eec61b78ae77bad899be96cc1a355"
+}

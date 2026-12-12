@@ -7,11 +7,38 @@ pub struct ServerConfig {
     pub host: String,
     pub port: u16,
     pub shutdown_timeout_secs: u64,
+    /// Where rate limiting reads the client IP: `peer` (default),
+    /// `x-forwarded-for` (with `trusted_proxy_hops`), or a header the edge
+    /// proxy always overwrites (e.g. `cf-connecting-ip`). Header modes are only
+    /// safe if the server can't be reached except through that proxy.
+    #[serde(default = "default_client_ip_source")]
+    pub client_ip_source: String,
+    #[serde(default = "default_trusted_proxy_hops")]
+    pub trusted_proxy_hops: usize,
+}
+
+fn default_client_ip_source() -> String {
+    "peer".into()
+}
+
+fn default_true() -> bool {
+    true
+}
+
+fn default_rollover_interval_secs() -> u64 {
+    15 * 60
+}
+
+fn default_trusted_proxy_hops() -> usize {
+    1
 }
 
 #[derive(Debug, Deserialize, Clone)]
 pub struct DatabaseConfig {
     pub url: String,
+    /// Apply pending migrations at startup. Disable if a deploy step runs them.
+    #[serde(default = "default_true")]
+    pub run_migrations: bool,
     pub max_connections: u32,
     pub min_connections: u32,
     pub acquire_timeout_secs: u64,
@@ -37,13 +64,47 @@ pub struct AuthConfig {
     pub jwt_secret: String,
     pub access_ttl_secs: u64,
     pub refresh_ttl_secs: u64,
+    /// Accepted `aud` values for Google ID tokens; empty disables Google sign-in.
+    #[serde(default, deserialize_with = "string_or_list")]
+    pub google_client_ids: Vec<String>,
+    /// Accepted `aud` values for Apple ID tokens; empty disables Apple sign-in.
+    #[serde(default, deserialize_with = "string_or_list")]
+    pub apple_client_ids: Vec<String>,
+}
+
+/// Accepts a list or a comma-separated string (for env vars).
+fn string_or_list<'de, D>(d: D) -> Result<Vec<String>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Raw {
+        List(Vec<String>),
+        One(String),
+    }
+    Ok(match Raw::deserialize(d)? {
+        Raw::List(v) => v,
+        Raw::One(s) => s
+            .split(',')
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(String::from)
+            .collect(),
+    })
 }
 
 #[derive(Debug, Deserialize, Clone)]
 pub struct StreaksConfig {
     pub daily_goal_minutes: u32,
     pub max_equipped_freezes: u8,
-    pub rollover_cron: String,
+    /// How often the rollover sweep runs; days are per user timezone, so
+    /// there's no single midnight.
+    #[serde(default = "default_rollover_interval_secs")]
+    pub rollover_interval_secs: u64,
+    /// Ignored; accepted so existing config files still load.
+    #[serde(default)]
+    pub rollover_cron: Option<String>,
 }
 
 #[derive(Debug, Deserialize, Clone)]
@@ -61,6 +122,9 @@ pub struct StorageConfig {
     pub access_key_id: String,
     pub secret_access_key: String,
     pub public_url: Option<String>,
+    /// Needed for local S3 servers such as the docker-compose `storage` service.
+    #[serde(default)]
+    pub force_path_style: bool,
 }
 
 #[derive(Debug, Deserialize, Clone)]
@@ -68,10 +132,11 @@ pub struct PushConfig {
     pub fcm_service_account_path: String,
 }
 
-// root config
-
 #[derive(Debug, Deserialize, Clone)]
 pub struct AppConfig {
+    /// APP_ENV ("development" when unset).
+    #[serde(skip)]
+    pub env: String,
     pub server: ServerConfig,
     pub database: DatabaseConfig,
     pub redis: RedisConfig,
@@ -84,6 +149,11 @@ pub struct AppConfig {
 }
 
 impl AppConfig {
+    /// Debug-only routes are mounted only in development.
+    pub fn is_development(&self) -> bool {
+        self.env == "development"
+    }
+
     pub fn load() -> Result<Self, ConfigError> {
         let env = env::var("APP_ENV").unwrap_or_else(|_| "development".into());
 
@@ -103,7 +173,9 @@ impl AppConfig {
             )
             .build()?;
 
-        cfg.try_deserialize()
+        let mut config: Self = cfg.try_deserialize()?;
+        config.env = env;
+        Ok(config)
     }
 }
 

@@ -10,6 +10,22 @@ pub enum SessionMode {
 }
 
 impl SessionMode {
+    /// `session_mode` enum value ('read' | 'listen'); the API uses "text" | "tts".
+    pub fn db_value(&self) -> &'static str {
+        match self {
+            Self::Text => "read",
+            Self::Tts => "listen",
+        }
+    }
+
+    pub fn from_db_value(s: &str) -> Option<Self> {
+        match s {
+            "read" => Some(Self::Text),
+            "listen" => Some(Self::Tts),
+            _ => None,
+        }
+    }
+
     pub fn as_str(&self) -> &'static str {
         match self {
             Self::Text => "text",
@@ -44,6 +60,7 @@ pub struct ReadingSession {
 }
 
 impl ReadingSession {
+    #[allow(clippy::too_many_arguments)] // plain field-by-field constructor
     pub fn new(
         user_id: Uuid,
         library_item_id: Uuid,
@@ -81,5 +98,20 @@ impl ReadingSession {
             return Err(anyhow::anyhow!("minutes cannot be negative"));
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod session_mode_tests {
+    use super::SessionMode;
+
+    #[test]
+    fn api_and_db_values_round_trip() {
+        for m in [SessionMode::Text, SessionMode::Tts] {
+            assert_eq!(SessionMode::from_db_value(m.db_value()), Some(m.clone()));
+            assert_eq!(SessionMode::try_from(m.as_str().to_string()).unwrap(), m);
+        }
+        assert_eq!(SessionMode::Text.db_value(), "read");
+        assert_eq!(SessionMode::Tts.db_value(), "listen");
     }
 }

@@ -1,10 +1,8 @@
-use std::sync::Arc;
-
 use chrono::Utc;
 use uuid::Uuid;
 
 use kernel::AppError;
-use messaging::{KafkaProducer, READING_EVENT};
+use messaging::{Outbox, READING_EVENT};
 
 use crate::application::ports::LibraryRepository;
 use crate::domain::shelf_entry::LibraryItem;
@@ -21,7 +19,9 @@ pub struct UpdateItemInput {
 
 pub struct UpdateItem<R> {
     pub repository: R,
-    pub kafka: Arc<KafkaProducer>,
+    /// Must share the repository's transaction so the event is stored iff
+    /// the update is.
+    pub outbox: Outbox,
 }
 
 impl<R: LibraryRepository> UpdateItem<R> {
@@ -38,8 +38,8 @@ impl<R: LibraryRepository> UpdateItem<R> {
             .map_err(AppError::internal)?
             .ok_or_else(|| AppError::not_found("library item"))?;
 
-        let newly_finished = input.status == Some(LibraryStatus::Finished)
-            && item.status != LibraryStatus::Finished;
+        let newly_finished =
+            input.status == Some(LibraryStatus::Finished) && item.status != LibraryStatus::Finished;
 
         if let Some(status) = input.status {
             match status {
@@ -56,17 +56,16 @@ impl<R: LibraryRepository> UpdateItem<R> {
         }
 
         // progress update only applies when not finished (mark_finished locks at 100)
-        if item.status != LibraryStatus::Finished {
-            if input.current_page.is_some()
+        if item.status != LibraryStatus::Finished
+            && (input.current_page.is_some()
                 || input.current_locator.is_some()
-                || input.progress_pct.is_some()
-            {
-                item.update_progress(
-                    input.current_page.unwrap_or(item.current_page),
-                    input.current_locator.or(item.current_locator.clone()),
-                    input.progress_pct.unwrap_or(item.progress_pct),
-                );
-            }
+                || input.progress_pct.is_some())
+        {
+            item.update_progress(
+                input.current_page.unwrap_or(item.current_page),
+                input.current_locator.or(item.current_locator.clone()),
+                input.progress_pct.unwrap_or(item.progress_pct),
+            );
         }
 
         self.repository
@@ -83,13 +82,10 @@ impl<R: LibraryRepository> UpdateItem<R> {
                     finished_at: Utc::now(),
                 },
             );
-            if let Err(e) = self
-                .kafka
-                .publish(READING_EVENT, &user_id.to_string(), &event)
+            self.outbox
+                .enqueue(READING_EVENT, &user_id.to_string(), &event)
                 .await
-            {
-                tracing::warn!("failed to publish book.finished: {e}");
-            }
+                .map_err(AppError::internal)?;
         }
 
         Ok(item)

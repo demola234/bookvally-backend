@@ -1,3 +1,7 @@
+//! Live tests against a real R2/S3 bucket. Ignored by default (CI has no
+//! credentials); run with `cargo test -p storage --test r2_test -- --ignored`
+//! after setting the APP__STORAGE__* variables.
+
 use aws_smithy_types::base64;
 use storage::{CloudR2Storage, CloudR2StorageConfig, StorageService};
 
@@ -26,10 +30,13 @@ fn config() -> CloudR2StorageConfig {
         secret_access_key: std::env::var("APP__STORAGE__SECRET_ACCESS_KEY")
             .expect("APP__STORAGE__SECRET_ACCESS_KEY not set"),
         public_url: std::env::var("APP__STORAGE__PUBLIC_URL").ok(),
+        force_path_style: std::env::var("APP__STORAGE__FORCE_PATH_STYLE")
+            .is_ok_and(|v| v == "true"),
     }
 }
 
 #[tokio::test]
+#[ignore = "needs real R2 credentials (APP__STORAGE__*); run with --ignored"]
 async fn test_upload_and_delete() {
     let storage = CloudR2Storage::new(&config()).await.unwrap();
 
@@ -47,6 +54,7 @@ async fn test_upload_and_delete() {
 }
 
 #[tokio::test]
+#[ignore = "needs real R2 credentials (APP__STORAGE__*); run with --ignored"]
 async fn test_presign_upload() {
     let storage = CloudR2Storage::new(&config()).await.unwrap();
 
@@ -63,6 +71,7 @@ async fn test_presign_upload() {
 }
 
 #[tokio::test]
+#[ignore = "needs real R2 credentials (APP__STORAGE__*); run with --ignored"]
 async fn test_download() {
     let storage = CloudR2Storage::new(&config()).await.unwrap();
     let key = "test/download.txt";

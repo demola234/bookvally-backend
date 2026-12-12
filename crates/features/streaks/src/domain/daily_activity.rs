@@ -58,8 +58,6 @@ mod tests {
         dec!(15)
     } // 15 minutes
 
-    // ── accumulate ───────────────────────────────────────────
-
     #[test]
     fn accumulate_adds_minutes_and_pages() {
         let mut a = DailyActivity::new(uid(), today());

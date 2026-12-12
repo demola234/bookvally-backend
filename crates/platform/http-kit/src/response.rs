@@ -15,11 +15,52 @@ pub struct ApiResponse<T: Serialize> {
 
 impl<T: Serialize> ApiResponse<T> {
     pub fn ok(data: T) -> Json<Self> {
-        Json(Self { data, status: 200, message: "success".to_string() })
+        Json(Self {
+            data,
+            status: 200,
+            message: "success".to_string(),
+        })
     }
 
     pub fn ok_with_message(data: T, message: impl Into<String>) -> Json<Self> {
-        Json(Self { data, status: 200, message: message.into() })
+        Json(Self {
+            data,
+            status: 200,
+            message: message.into(),
+        })
+    }
+
+    /// The enveloped body with an explicit status, e.g. 201 for a new record
+    /// and 200 for a replayed request.
+    pub fn with_status(
+        status: axum::http::StatusCode,
+        data: T,
+    ) -> (axum::http::StatusCode, Json<Self>) {
+        let message = if status == axum::http::StatusCode::CREATED {
+            "created"
+        } else {
+            "success"
+        };
+        (
+            status,
+            Json(Self {
+                data,
+                status: status.as_u16() as i32,
+                message: message.to_string(),
+            }),
+        )
+    }
+
+    /// A 201 response: the status code plus the enveloped body.
+    pub fn created(data: T) -> (axum::http::StatusCode, Json<Self>) {
+        (
+            axum::http::StatusCode::CREATED,
+            Json(Self {
+                data,
+                status: 201,
+                message: "created".to_string(),
+            }),
+        )
     }
 }
 

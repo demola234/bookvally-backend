@@ -3,8 +3,6 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
-// Requests
-
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct SaveProgressRequest {
@@ -16,6 +14,10 @@ pub struct SaveProgressRequest {
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct EndSessionRequest {
+    /// A UUID the app generates once per session and resends on every
+    /// retry. A repeat returns the original session (200) instead of
+    /// recording it twice. Optional, but needed for safe retries.
+    pub client_session_id: Option<Uuid>,
     pub mode: String,
     pub voice_id: Option<Uuid>,
     pub started_at: DateTime<Utc>,
@@ -40,8 +42,6 @@ pub struct AddBookmarkRequest {
     pub page: Option<i32>,
     pub label: Option<String>,
 }
-
-// Responses
 
 #[derive(Debug, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]

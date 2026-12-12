@@ -22,11 +22,35 @@ pub struct GetPublicProfile<R> {
 }
 
 impl<R: ProfileRepository> GetPublicProfile<R> {
-    pub async fn execute(&self, handle: String) -> Result<Profile, AppError> {
-        self.repository
-            .find_public_profile(&handle)
+    /// Another user's profile if `viewer` may see it (signed out: public only).
+    /// Hidden and missing both return not-found.
+    pub async fn execute(&self, viewer: Option<Uuid>, handle: String) -> Result<Profile, AppError> {
+        let not_found = || AppError::not_found("profile");
+
+        let Some(viewer) = viewer else {
+            return self
+                .repository
+                .find_public_profile(&handle)
+                .await
+                .map_err(AppError::internal)?
+                .ok_or_else(not_found);
+        };
+
+        let profile = self
+            .repository
+            .find_profile_by_handle(&handle)
             .await
             .map_err(AppError::internal)?
-            .ok_or_else(|| AppError::not_found("profile"))
+            .ok_or_else(not_found)?;
+        let visible = self
+            .repository
+            .can_view(viewer, profile.user_id)
+            .await
+            .map_err(AppError::internal)?;
+        if visible {
+            Ok(profile)
+        } else {
+            Err(not_found())
+        }
     }
 }

@@ -7,7 +7,6 @@ use uuid::Uuid;
     serialize = "T: serde::Serialize",
     deserialize = "T: serde::de::DeserializeOwned"
 ))]
-
 pub struct EventEnvelope<T> {
     pub id: Uuid,
     pub event_type: String,
