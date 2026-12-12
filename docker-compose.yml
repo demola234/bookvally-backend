@@ -116,6 +116,8 @@ services:
       APP__DATABASE__URL: postgres://bookvally:bookvally@postgres:5432/bookvally
       APP__REDIS__URL: redis://redis:6379
       APP__TELEMETRY__OTLP_ENDPOINT: http://otel-collector:4317
+      # From the gitignored .env (see .env.example); never hardcode it here.
+      APP__AUTH__JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
     volumes:
       # kafka.brokers is list-typed and can't be overridden via APP__ env vars.
       - ./config/development.docker.toml:/app/config/development.toml:ro

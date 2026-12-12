@@ -7,8 +7,8 @@
 # overrides don't support list fields (see .dev.env.example), so unlike
 # database.url/redis.url this can't be fixed with an -e flag alone.
 
-[auth]
-jwt_secret = "2ada7247ccb35efd2233f9bbca28492a5ef8e532e49b245bdfb2dde4082d000d"
+# auth.jwt_secret is NOT set here: docker-compose passes it as
+# APP__AUTH__JWT_SECRET from JWT_SECRET in your (gitignored) .env.
 
 [kafka]
 brokers = ["kafka:29092"]
